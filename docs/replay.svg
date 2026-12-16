@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="584" viewBox="0 0 1200 584" role="img" aria-labelledby="title desc">
+  <title id="title">역전파에서 같은 계산을 줄이는 방법</title>
+  <desc id="desc">순정 체크포인팅은 역전파 시 필요한 중간값을 다시 계산한다. RS는 순전파에서 일부 결과를 메모리에 남겨 두었다가 미리 불러온다.</desc>
+  <style>
+    text{font-family:"Noto Sans CJK KR","Noto Sans KR",sans-serif;font-weight:700;fill:#132c44}
+    .caption{font-size:24px;font-weight:500;fill:#506378}
+    .label{font-size:28px}
+    .detail{font-size:22px;font-weight:500;fill:#51677a}
+    .arrow{fill:none;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+    .teal{fill:#006955}
+  </style>
+  <rect width="1200" height="584" fill="#f8fafc"/>
+  <rect x="40" y="38" width="10" height="44" rx="5" fill="#06866b"/>
+  <text x="70" y="74" font-size="40">역전파 때 같은 계산을 줄이는 방법</text>
+  <text x="1155" y="69" font-size="21" text-anchor="end" fill="#47617d">RS MOSS TRAINER</text>
+  <g text-anchor="middle">
+    <text x="308" y="149" class="caption">순전파</text>
+    <text x="658" y="149" class="caption">중간값 처리</text>
+    <text x="1012" y="149" class="caption">역전파</text>
+    <g fill="#fff" stroke="#c7d4e1" stroke-width="2">
+      <rect x="184" y="174" width="248" height="114" rx="16"/>
+      <rect x="184" y="339" width="248" height="114" rx="16"/>
+    </g>
+    <text x="92" y="241" class="label">순정</text>
+    <text x="92" y="406" class="label teal">RS</text>
+    <text x="308" y="224" class="label">중간값 계산</text>
+    <text x="308" y="261" class="detail">QKV · FFN 등</text>
+    <text x="308" y="389" class="label">중간값 계산</text>
+    <text x="308" y="426" class="detail">QKV · FFN 등</text>
+    <rect x="517" y="174" width="282" height="114" rx="16" fill="#e7edf4"/>
+    <text x="658" y="224" class="label">일부만 저장</text>
+    <text x="658" y="261" class="detail">나머지는 비움</text>
+    <rect x="870" y="174" width="286" height="114" rx="16" fill="#ffebd9"/>
+    <text x="1013" y="224" font-size="29" fill="#9c4006">필요한 값 재계산</text>
+    <text x="1013" y="261" class="detail">기울기 계산</text>
+    <rect x="517" y="339" width="282" height="114" rx="16" fill="#d6f4eb"/>
+    <text x="658" y="389" class="label teal">중간값 추가 저장</text>
+    <text x="658" y="426" class="detail">RAM · VRAM</text>
+    <rect x="870" y="339" width="286" height="114" rx="16" fill="#006955"/>
+    <text x="1013" y="389" font-size="29" style="fill:white">불러와서 재사용</text>
+    <text x="1013" y="426" class="detail" style="fill:#cdfff0">기울기 계산</text>
+  </g>
+  <path class="arrow" stroke="#8195a8" d="M452 231h45m-12 -12l12 12 -12 12M817 231h35m-12 -12l12 12 -12 12"/>
+  <path class="arrow" stroke="#00836a" d="M452 396h45m-12 -12l12 12 -12 12M817 396h35m-12 -12l12 12 -12 12"/>
+  <path d="M40 498H1160" stroke="#cfdae4" stroke-width="2"/>
+  <text x="42" y="550" class="caption"><tspan class="teal" font-weight="700">메모리 사용 증가</tspan><tspan dx="26">재계산을 줄이는 대신 GPU 메모리와 시스템 RAM을 더 사용합니다.</tspan></text>
+</svg>

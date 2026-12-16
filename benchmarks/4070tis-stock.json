@@ -1,0 +1,423 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "torch": "2.14.0+cu130",
+  "warmup": 4,
+  "rank": 32,
+  "alpha": 32.0,
+  "optimizer": "AdamW",
+  "deterministic": true,
+  "swap": 16,
+  "original": {
+    "n": 504,
+    "sha256": "eb72d4360561510d364120b58d05f2b6022811fe5003ebf676793cd32749a3f7"
+  },
+  "rng_initial": {
+    "n": 2,
+    "sha256": "254f08f260f2862cfac69479aecbcf9828589b42d01f533a22b5d391a51b2270"
+  },
+  "host_initial": "e89a120132389c75adaef85607c9c61d5c577e67387d58b29cc8d20a4d0ec85a",
+  "loop_seconds": 64.64888584590517,
+  "mean": 3.2324442922952583,
+  "peak_MiB": 9825.396484375,
+  "mode": "stock",
+  "seed": null,
+  "steps": [
+    {
+      "step": 2141,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.315149205038324,
+      "output": {
+        "n": 2,
+        "sha256": "1fd06bbc17cdb5d77f5bdcb489a8cdcf61473f66faa8d8a47994eee7eec096eb"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "836d60ba81ac0fb5952aa6299363985d418c9564f0f500ab0efc503fb380ff1d"
+      },
+      "weights": {
+        "n": 504,
+        "sha256": "5e71a65b5fd5c728865c5c61ccd5245011f1108fa3a7b748bbdbfb9abe3c1827"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "7cbb339c0ea7fd9292462d317c3438b8d35219344601d854446d7ac974cce3c1"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "d01162db3829d9de82a961c48e650442ea03a4ebc70616487b975a67f2855823"
+      },
+      "host_rng": "380ef01632c33425ff7b82d2f16fa2cbef69fcbb95c3cac1fc3e32409a94111a"
+    },
+    {
+      "step": 2142,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.125793759012595,
+      "output": {
+        "n": 2,
+        "sha256": "fb0dc6bd868e235b55806f04eec4a20c56dd4040ceb739a55ea284802341d40a"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "9d95a88c543dafee5f71fd0f34f3cf4ad0f13775a2ff27a2a2d1480a70b97865"
+      },
+      "weights": {
+        "n": 504,
+        "sha256": "a1f5efdb5f3f8e9eb16339c5607767bd1d740c2a4dfc54c8f5335c919657d660"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "e0611d8f84384fb2de571c16ea5ebbf10ccc637b680dc1e12b8e02482389eb4a"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "2555e4da96d4064df9398cf6de0c23b29f810e48afef54af944cc915033493f4"
+      },
+      "host_rng": "380ef01632c33425ff7b82d2f16fa2cbef69fcbb95c3cac1fc3e32409a94111a"
+    },
+    {
+      "step": 2143,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.142467790050432,
+      "output": {
+        "n": 2,
+        "sha256": "63747d3c21544327ea454fbd10d02e9574c21c23b2b5e1faa5b3ce10256a133f"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "f218fb98301d40b6261cbf1d246e33d6782df9510c98a4e55ce10f0fea1b976b"
+      },
+      "weights": {
+        "n": 504,
+        "sha256": "ef6425bb2cebd7b569504b197ce1400350270e3259afe60386f3eb4041c1ec7b"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "b1acbbbf8ce7d91ab8919c98a71407c46063c79c72da57f17e3f7294ecbe849c"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "e5c612a3826977e5480bc79ebed8ec54538ccc7aa419c96939b2533953538e93"
+      },
+      "host_rng": "380ef01632c33425ff7b82d2f16fa2cbef69fcbb95c3cac1fc3e32409a94111a"
+    },
+    {
+      "step": 2144,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.10724526992999,
+      "output": {
+        "n": 2,
+        "sha256": "0714ad949aaf2f26668b641019c2d14f5c77885e1d5992bafd41e6aa9ec6f9a7"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "12e14981994a260532a04739d0122d29d4e75c1ff94c10ca8c23af1e83bc474d"
+      },
+      "weights": {
+        "n": 504,
+        "sha256": "4747635badb6b7c96b800c9ee3a10c3fccd1f4d796cf28905a4538d6706396d2"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "4927e263cba7a2e20e665cec376db19f3d7e2644d1c23f334b6050afc265b230"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "4dcfc26b36a713e20e08c114ed06ccacc524c49ebcb3918ca577bb7ee1c37589"
+      },
+      "host_rng": "380ef01632c33425ff7b82d2f16fa2cbef69fcbb95c3cac1fc3e32409a94111a"
+    },
+    {
+      "step": 2145,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.301161468960345,
+      "output": {
+        "n": 2,
+        "sha256": "159367f797b5b81e29eebaa9000c1ddba03d2bc8884292441e0ad2e2fb8a2bc6"
+      }
+    },
+    {
+      "step": 2146,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.0981573110911995,
+      "output": {
+        "n": 2,
+        "sha256": "68c1887e753bd8a7e24e80cb09aefca2c823cf4993a3395a0e37836eaf5863c3"
+      }
+    },
+    {
+      "step": 2147,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.059794449014589,
+      "output": {
+        "n": 2,
+        "sha256": "013db99b8feaf46851e29280f5e78237f7ad57f4fce098d6932747f5e83f267b"
+      }
+    },
+    {
+      "step": 2148,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.1467461730353534,
+      "output": {
+        "n": 2,
+        "sha256": "15629080c5e1d4ada2e626269e3782b5a7800994649873866f087613c26214c4"
+      }
+    },
+    {
+      "step": 2149,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.128707646857947,
+      "output": {
+        "n": 2,
+        "sha256": "0e35b52c75a157b9c6446261d06462052cdce74d3cf44aa544437dd6bf770706"
+      }
+    },
+    {
+      "step": 2150,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.3790654060430825,
+      "output": {
+        "n": 2,
+        "sha256": "8b7f1f9aab817f928f2ff22008fa83149eeb4ebad4ce32efc031e6a959fb4bfa"
+      }
+    },
+    {
+      "step": 2151,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.2611157109495252,
+      "output": {
+        "n": 2,
+        "sha256": "5d8277f408040d03c9b919a6defbc87f015dda1464f5d725f6614a712e5c962f"
+      }
+    },
+    {
+      "step": 2152,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.3795611599925905,
+      "output": {
+        "n": 2,
+        "sha256": "2a38eae4c28c68fb6ea935969fa184323cdcd12c1749a37b6c5fc921a03ba073"
+      }
+    },
+    {
+      "step": 2153,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.1390715278685093,
+      "output": {
+        "n": 2,
+        "sha256": "80cf087ca5b85ad4b60c6dd748b8d96b09f4841c89fe224a6bae1fa6f31c47b9"
+      }
+    },
+    {
+      "step": 2154,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.3386313838418573,
+      "output": {
+        "n": 2,
+        "sha256": "4325635a192b65b9b56b8d4f4e1459b32ddb88970933878ca91b2fdfb11a0d20"
+      }
+    },
+    {
+      "step": 2155,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.0836407700553536,
+      "output": {
+        "n": 2,
+        "sha256": "c4e553f0d123be5a7c45acd97e180b60e2eb631d26d71b1e7145c62914276192"
+      }
+    },
+    {
+      "step": 2156,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.169358782004565,
+      "output": {
+        "n": 2,
+        "sha256": "fb212c812b0aa0dcfa79d319eac94005c6081f6c599ef6982a83ae136df3b687"
+      }
+    },
+    {
+      "step": 2157,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.3130479850806296,
+      "output": {
+        "n": 2,
+        "sha256": "1e6d93ded90873cf0c0eb2a556545e0995c0795e98e42802ef4cb6734a737d54"
+      }
+    },
+    {
+      "step": 2158,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.1839965728577226,
+      "output": {
+        "n": 2,
+        "sha256": "10e249fbfca58952ce8cbbae887b415bbd087e390983ae105b72a51f68e388cf"
+      }
+    },
+    {
+      "step": 2159,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.124700868036598,
+      "output": {
+        "n": 2,
+        "sha256": "2e63b4d46f588ce007c71dcb9ece1570ca37b8ed7b2b47045453a941a06941cc"
+      }
+    },
+    {
+      "step": 2160,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.1643254219088703,
+      "output": {
+        "n": 2,
+        "sha256": "8e29c3866d25bb036fbbaebba98e8996ce69c99ede6bc78fd092e9197d90c4ba"
+      }
+    },
+    {
+      "step": 2161,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.318942432058975,
+      "output": {
+        "n": 2,
+        "sha256": "6d50fcf00cf87ee0291faf480aab640b1a7f56d1341951d32a57ade93d6b2fe2"
+      }
+    },
+    {
+      "step": 2162,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.1027570660226047,
+      "output": {
+        "n": 2,
+        "sha256": "756f1ce214a9c5e362c1d2de30a1c33b027c03dd37ac01a7ef02d2af71048309"
+      }
+    },
+    {
+      "step": 2163,
+      "shape": [
+        128,
+        128
+      ],
+      "lr": 0.0001,
+      "seconds": 3.318860731087625,
+      "output": {
+        "n": 2,
+        "sha256": "48befda3e3919cca704f2c8584f1407a056ec344ceef77c00ccae1e8a521110f"
+      }
+    },
+    {
+      "step": 2164,
+      "shape": [
+        152,
+        104
+      ],
+      "lr": 0.0001,
+      "seconds": 3.092348675010726,
+      "output": {
+        "n": 2,
+        "sha256": "4881ec481ead532971cfd8adf8e7ab2ef4e2824fa55b8265f19098214192f0f1"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "bcc84fed3ae535e0f053772947e733c5db25ea12ed19fb5550c00cc697581c60"
+      },
+      "weights": {
+        "n": 504,
+        "sha256": "607ac11eab47325ae6fa796e0428da8c839b93e21399ade364e2a6a3099b1103"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "ac008358ecc41b4ffb48df521898e28feeb17b45118ba2dfb4a6fab8b34f9eca"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "ad25e456cfc91af696e4f2eb0a7be89056fa3e8643231813d004a62ee194f94f"
+      },
+      "host_rng": "380ef01632c33425ff7b82d2f16fa2cbef69fcbb95c3cac1fc3e32409a94111a"
+    }
+  ]
+}
