@@ -22,12 +22,22 @@ def order(seed, epoch, n):
     return torch.randperm(n, generator=g).tolist()
 
 
+def first_epoch(resumed_updates, batches, processes=1):
+    """Epoch of the first iteration after `resumed_updates` finished updates.
+
+    With several processes Accelerate gives each one every processes-th batch
+    (padded to equal length), so an epoch has ceil(batches / processes) updates.
+    """
+    return resumed_updates // -(-batches // processes)
+
+
 @contextmanager
-def epoch_order(seed, resumed_updates=0, dataset_type=TRAIN_DATASET):
+def epoch_order(seed, resumed_updates=0, processes=1, dataset_type=TRAIN_DATASET):
     """Replace RandomSampler for DataLoaders created inside the block.
 
     resumed_updates is the number of finished updates (gradient accumulation 1),
-    which sets the epoch of the first iteration after a resume.
+    which sets the epoch of the first iteration after a resume. Every process
+    draws the same order, which Accelerate then shards.
     """
     from torch.utils.data import RandomSampler, dataloader
 
@@ -42,7 +52,7 @@ def epoch_order(seed, resumed_updates=0, dataset_type=TRAIN_DATASET):
                 return
             n = len(self.data_source)
             if not hasattr(self, "epoch"):
-                self.epoch = resumed_updates // n
+                self.epoch = first_epoch(resumed_updates, n, processes)
             epoch = self.epoch
             self.epoch += 1
             yield from order(seed, epoch, n)

@@ -6,10 +6,20 @@ from contextlib import ExitStack
 import math
 import os
 import re
+import time
 from pathlib import Path
 import sys
 import tomllib
 from bootstrap import COMMIT, RUNTIME
+
+
+def world():
+    """(world size, global rank, local rank) from torchrun's environment."""
+    return (
+        int(os.getenv("WORLD_SIZE", "1")),
+        int(os.getenv("RANK", "0")),
+        int(os.getenv("LOCAL_RANK", "0")),
+    )
 
 
 def positive(value):
@@ -64,6 +74,11 @@ def options(argv=None):
         help="Data loader worker processes (author used 0)",
     )
     p.add_argument(
+        "--max-steps",
+        type=positive,
+        help="Stop after this many updates (replaces --epochs), e.g. for a multi-GPU speed check",
+    )
+    p.add_argument(
         "--audit",
         type=positive,
         help="Measure this many updates, then exit without saving a LoRA. Default warmup is at most two updates.",
@@ -91,8 +106,13 @@ def options(argv=None):
         p.error("--audit-warmup requires --audit with at least one warmup and one timed update")
     if not 0 < a.lr < float("inf") or a.audit and a.audit <= 0:
         p.error("Require a finite positive LR and at least one update if auditing")
-    if not __debug__ or int(os.getenv("WORLD_SIZE", "1")) != 1:
-        p.error("Run a single Python process without -O")
+    if not __debug__:
+        p.error("Run Python without -O")
+    size = world()[0]
+    if size > 1 and (a.audit or a.ada_1k):
+        p.error("--audit and --ada-1k run on one GPU. Use --max-steps for a multi-GPU speed check")
+    if a.max_steps and a.resume:
+        p.error("--max-steps is for short runs from scratch, not with --resume")
     return a
 
 
@@ -146,12 +166,31 @@ def resume_position(folder, total):
     return epoch, step
 
 
-def record_cumulative_step(offset, output_dir):
+def check_resume_world(folder, size):
+    """Batches are split by the number of GPUs, so a state resumes only with the same number."""
+    saved = json.loads((Path(folder) / "train_state.json").read_text()).get("world_size", 1)
+    if saved != size:
+        raise SystemExit(f"This state was saved with {saved} GPU(s). Resume with the same number")
+
+
+def skip_resume(folder):
+    """Resume by skipping finished batches (--initial_step) rather than by epoch.
+
+    Step states need it. With several GPUs epoch states use it too: sd-scripts
+    v0.12.2 divides the per-process batch count by the process count again when
+    it turns --initial_epoch into a start epoch.
+    """
+    return is_step_state(folder) or world()[0] > 1
+
+
+def record_cumulative_step(offset, output_dir, world_size=1):
     # sd-scripts v0.12.2 saves the step within this invocation when resuming.
     # Its own save-state pre-hook writes train_state.json before this one.
+    # The number of GPUs is kept because it changes how batches are split.
     path = Path(output_dir) / "train_state.json"
     state = json.loads(path.read_text())
     state["current_step"] += offset
+    state["world_size"] = world_size
     path.write_text(json.dumps(state))
 
 
@@ -208,9 +247,15 @@ def command(a):
         "--block_swap_ring_size",
         "2",
         "--use_pinned_memory_for_block_swap",
-        "--max_train_epochs",
-        str(a.epochs),
     ]
+    if a.max_steps:
+        cmd += ["--max_train_steps", str(a.max_steps)]
+    else:
+        cmd += ["--max_train_epochs", str(a.epochs)]
+    if world()[0] > 1:
+        # Rank 0 alone writes LoRAs and states (about 14 GB at rank 512) while
+        # the other ranks wait at the next gradient all-reduce.
+        cmd += ["--ddp_timeout", "60"]
     if a.save_state:
         cmd += ["--save_state", "--save_state_on_train_end"]
     if a.save_every_n_steps:
@@ -224,7 +269,7 @@ def command(a):
         cmd += ["--persistent_data_loader_workers"]
     if a.resume:
         epoch, step = resume_position(a.resume, a.epochs)
-        if is_step_state(a.resume):
+        if skip_resume(a.resume):
             # Skip exactly the batches the interrupted run already trained on.
             cmd += ["--resume", str(a.resume), "--initial_step", str(step), "--skip_until_initial_step"]
         else:
@@ -238,6 +283,11 @@ def command(a):
 
 def main():
     a = options()
+    size, rank, local_rank = world()
+    if size > 1:
+        # One Triton cache per process: both compile the same kernels at start.
+        base = os.environ.get("TRITON_CACHE_DIR", str(Path.home() / ".triton" / "cache"))
+        os.environ["TRITON_CACHE_DIR"] = str(Path(base) / f"rank{local_rank}")
     if a.ada_1k:
         from rs_moss import ada
         ada.configure(os.environ)
@@ -248,12 +298,13 @@ def main():
     dataset_check(a.dataset)
     if a.resume:
         resume_position(a.resume, a.epochs)
-        if is_step_state(a.resume) and a.grad_accum != 1:
-            raise SystemExit("Resuming inside an epoch requires --grad-accum 1")
+        if skip_resume(a.resume) and a.grad_accum != 1:
+            raise SystemExit("Resuming a step state or on several GPUs requires --grad-accum 1")
+        check_resume_world(a.resume, size)
     fast = a.mode != "stock"
     if not (RUNTIME / "revision").is_file() or (RUNTIME / "revision").read_text().strip() != COMMIT:
         raise SystemExit("Run python bootstrap.py first")
-    if a.output.exists() and (not a.output.is_dir() or any(a.output.iterdir())):
+    if rank == 0 and a.output.exists() and (not a.output.is_dir() or any(a.output.iterdir())):
         raise SystemExit("Choose a new output directory to protect existing runs")
     if a.resume and not (a.resume / "train_state.json").is_file():
         raise SystemExit("Expected a saved Accelerate state directory")
@@ -265,7 +316,16 @@ def main():
     os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
     import torch
 
-    if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
+    if size > 1:
+        # torchrun: every process sees the pod's GPUs and uses LOCAL_RANK. The
+        # boost code works on the current device, so select it before anything
+        # touches CUDA. Accelerate later picks the same device.
+        if torch.cuda.device_count() <= local_rank:
+            raise SystemExit(f"LOCAL_RANK {local_rank} has no GPU; check CUDA_VISIBLE_DEVICES")
+        torch.cuda.set_device(local_rank)
+        if not torch.cuda.is_bf16_supported():
+            raise SystemExit("Select BF16 CUDA devices")
+    elif torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
         raise SystemExit("Select one BF16 CUDA device with CUDA_VISIBLE_DEVICES")
     if fast:
         import triton
@@ -277,11 +337,14 @@ def main():
             raise SystemExit(f"Boost requires {BOOST_REQUIREMENT}")
         if a.ada_1k:
             ada.check_device(torch)
-        if available() < 28000 * 2**20:
-            raise SystemExit("Need at least 28000 MiB available system RAM to start Boost")
+        # Each process on this machine needs its own pinned host buffers.
+        local_size = int(os.getenv("LOCAL_WORLD_SIZE", "1"))
+        if available() < 28000 * 2**20 * local_size:
+            raise SystemExit(f"Need at least {28000 * local_size} MiB available system RAM to start Boost")
     if a.audit or 'MOSS_LIMIT' in os.environ:
         torch.cuda.set_per_process_memory_fraction(
-            min(1.0, int(os.getenv("MOSS_LIMIT","13600")) * 2**20 / torch.cuda.get_device_properties(0).total_memory)
+            min(1.0, int(os.getenv("MOSS_LIMIT","13600")) * 2**20
+                / torch.cuda.get_device_properties(torch.cuda.current_device()).total_memory)
         )
     torch.use_deterministic_algorithms(True)
     tree = RUNTIME / ("accelerated" if fast else "stock")
@@ -321,7 +384,7 @@ def main():
     a.output.mkdir(exist_ok=True, parents=True)
 
     resumed_epoch, resumed_steps = resume_position(a.resume, a.epochs) if a.resume else (0, 0)
-    mid_resume = bool(a.resume) and is_step_state(a.resume)
+    mid_resume = bool(a.resume) and skip_resume(a.resume)
     # Updates finished before this run's global_step 0. sd-scripts restarts at 0
     # after an epoch-end resume, and at the position inside the epoch after a
     # step-state resume; the latter is corrected in on_step_start.
@@ -358,22 +421,28 @@ def main():
                 # single forward/backward pair. Check and reset before the next one.
                 self.cycle()
                 self.pending = False
-            if resumed_steps and not self.offset_registered:
-                if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
-                    raise ValueError("Expected matching optimizer schedule and saved step")
-                batches = int(self._metadata["ss_num_batches_per_epoch"])
-                if mid_resume:
-                    if (resumed_steps - 1) // batches + 1 != resumed_epoch:
-                        raise ValueError("Batch count changed since the step state was saved")
-                    step_offset[0] = resumed_steps // batches * batches
-                else:
-                    updates_per_epoch = math.ceil(batches / args.gradient_accumulation_steps)
-                    if updates_per_epoch * (args.initial_epoch - 1) != resumed_steps:
-                        raise ValueError("Batch count changed since epoch-end snapshot")
+            if not self.offset_registered:
+                if resumed_steps:
+                    if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
+                        raise ValueError("Expected matching optimizer schedule and saved step")
+                    # Batches per process per epoch (each GPU takes every size-th batch).
+                    batches = int(self._metadata["ss_num_batches_per_epoch"])
+                    if mid_resume:
+                        if (resumed_steps - 1) // batches + 1 != resumed_epoch:
+                            raise ValueError("Batch count changed since the step state was saved")
+                        step_offset[0] = resumed_steps // batches * batches
+                    else:
+                        updates_per_epoch = math.ceil(batches / args.gradient_accumulation_steps)
+                        if updates_per_epoch * (args.initial_epoch - 1) != resumed_steps:
+                            raise ValueError("Batch count changed since epoch-end snapshot")
                 handle = accelerator.register_save_state_pre_hook(
-                    lambda models, weights, output_dir: record_cumulative_step(step_offset[0], output_dir)
+                    lambda models, weights, output_dir: record_cumulative_step(step_offset[0], output_dir, size)
                 )
                 stack.callback(handle.remove)
+                if size > 1:
+                    # Accelerate seeds every process alike, which would give both GPUs
+                    # the same noise and timesteps. Seed each rank differently instead.
+                    torch.manual_seed(a.seed * 1_000_003 + rank * 7_919 + resumed_steps)
                 self.offset_registered = True
             if not fast and os.getenv("MOSS_HOST")=="1" and not getattr(self,"host_setup",False):
                 from rs_moss.reference import host_inputs
@@ -396,13 +465,31 @@ def main():
             if self.cycle is not None:
                 self.pending = True
 
+        def log_step_time(self, global_step, every=50):
+            """Print the mean wall time per update every `every` updates (saves included)."""
+            now = time.perf_counter()
+            last, self.last_update = getattr(self, "last_update", None), now
+            if last is None:
+                return
+            times = self.__dict__.setdefault("update_times", [])
+            times.append(now - last)
+            if len(times) == every:
+                print(
+                    f"STEP_TIME update={global_step + step_offset[0]} "
+                    f"mean={sum(times) / every:.2f}s over {every} updates, {size} GPU(s)",
+                    flush=True,
+                )
+                times.clear()
+
         def sample_images(self, accelerator, args, epoch, global_step, *rest, **kw):
             # Called once per optimizer update. With accumulation the earlier
             # micro-batches were already checked in on_step_start.
+            if epoch is None and accelerator.is_main_process:
+                self.log_step_time(global_step)
             if self.cycle and epoch is None and self.pending:
                 self.cycle()
                 self.pending = False
-                if os.getenv("MOSS_STATS") == "1":
+                if os.getenv("MOSS_STATS") == "1" and accelerator.is_main_process:
                     # Cumulative high-water marks in normal training, including setup.
                     # Host RSS also counts file-backed pages and pinned buffers.
                     import resource
@@ -417,7 +504,7 @@ def main():
         if a.step_states or mid_resume:
             from rs_moss.epoch_order import epoch_order
 
-            stack.enter_context(epoch_order(a.seed, resumed_steps))
+            stack.enter_context(epoch_order(a.seed, resumed_steps, processes=size))
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))

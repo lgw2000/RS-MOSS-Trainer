@@ -147,6 +147,72 @@ class TestResume(unittest.TestCase):
                 train.resume_position(last, 1)
 
 
+class TestMultiGPU(unittest.TestCase):
+    def env(self, size):
+        from unittest.mock import patch
+        return patch.dict("os.environ", {"WORLD_SIZE": str(size), "RANK": "0", "LOCAL_RANK": "0"})
+
+    def test_single_gpu_unchanged(self):
+        cmd = train.command(options())
+        self.assertNotIn("--ddp_timeout", cmd)
+        self.assertEqual(value(cmd, "--max_train_epochs"), "1")
+
+    def test_two_gpus(self):
+        with self.env(2):
+            self.assertEqual(train.world(), (2, 0, 0))
+            cmd = train.command(options("--rank", "512"))
+            self.assertEqual(value(cmd, "--ddp_timeout"), "60")
+            for flags in (("--audit", "5"), ("--ada-1k",)):
+                with self.subTest(flags=flags), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    options(*flags)
+
+    def test_max_steps(self):
+        cmd = train.command(options("--max-steps", "60"))
+        self.assertEqual(value(cmd, "--max_train_steps"), "60")
+        self.assertNotIn("--max_train_epochs", cmd)
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            options("--max-steps", "60", "--resume", tmp)
+
+    def test_epoch_state_on_two_gpus_skips_batches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "moss_lora-000001-state"
+            folder.mkdir()
+            (folder / "train_state.json").write_text(json.dumps({"current_epoch": 1, "current_step": 35000}))
+            with self.env(2):
+                cmd = train.command(options("--epochs", "2", "--resume", str(folder)))
+            self.assertEqual(value(cmd, "--initial_step"), "35000")
+            self.assertIn("--skip_until_initial_step", cmd)
+            self.assertNotIn("--initial_epoch", cmd)
+
+    def test_resume_needs_same_gpu_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "moss_lora-step00002500-state"
+            folder.mkdir()
+            state = folder / "train_state.json"
+            state.write_text(json.dumps({"current_epoch": 1, "current_step": 2500}))
+            train.check_resume_world(folder, 1)  # states without the key are single-GPU
+            with self.assertRaises(SystemExit):
+                train.check_resume_world(folder, 2)
+            state.write_text(json.dumps({"current_epoch": 1, "current_step": 2500, "world_size": 2}))
+            train.check_resume_world(folder, 2)
+
+    def test_state_hook_records_world_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "train_state.json"
+            state.write_text(json.dumps({"current_epoch": 1, "current_step": 100}))
+            train.record_cumulative_step(35000, tmp, 2)
+            self.assertEqual(json.loads(state.read_text()), {"current_epoch": 1, "current_step": 35100, "world_size": 2})
+
+    def test_first_epoch_with_split_batches(self):
+        from rs_moss.epoch_order import first_epoch
+
+        self.assertEqual(first_epoch(0, 70000, 2), 0)
+        self.assertEqual(first_epoch(34999, 70000, 2), 0)
+        self.assertEqual(first_epoch(35000, 70000, 2), 1)
+        self.assertEqual(first_epoch(35000, 70001, 2), 0)  # odd count: last batch padded
+        self.assertEqual(first_epoch(35001, 70001, 2), 1)
+
+
 @unittest.skipUnless(HAS_TORCH, "needs torch")
 class TestEpochOrder(unittest.TestCase):
     def test_resume_skips_the_same_batches(self):
@@ -179,6 +245,33 @@ class TestEpochOrder(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(run(resumed=7, skip=7), [first[7:], second])
         self.assertEqual(run(resumed=20, epochs=1), [second])
+
+    def test_two_processes_share_one_order(self):
+        from torch.utils.data import BatchSampler, Dataset
+        from rs_moss.epoch_order import epoch_order
+
+        class DatasetGroup(Dataset):
+            def __len__(self):
+                return 21
+
+            def __getitem__(self, i):
+                return i
+
+        def shard(rank, resumed=0, skip=0):
+            # Accelerate gives process r the batches with index % 2 == r, padded at the end.
+            with epoch_order(42, resumed, processes=2):
+                from torch.utils.data import DataLoader
+
+                loader = DataLoader(DatasetGroup(), batch_size=1, shuffle=True)
+            order = [b[0] for b in BatchSampler(loader.sampler, 1, False)]
+            mine = order[rank::2] + (order[:1] if rank == 1 and len(order) % 2 else [])
+            return mine[skip:]
+
+        a, b = shard(0), shard(1)
+        self.assertEqual(len(a), len(b))
+        self.assertEqual(sorted(set(a) | set(b)), list(range(21)))
+        self.assertEqual(shard(0, resumed=4, skip=4), a[4:])
+        self.assertEqual(shard(1, resumed=4, skip=4), b[4:])
         outside = DataLoader(DatasetGroup(), shuffle=True)
         self.assertIs(type(outside.sampler), RandomSampler)
 

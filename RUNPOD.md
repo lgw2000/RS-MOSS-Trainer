@@ -6,14 +6,14 @@
 
 | 파일 | 변경 |
 |---|---|
-| `experiments/uhd/train.py` | `--rank`(1~512, 기본 32), `--alpha`(기본 rank), `--grad-accum`, `--save-every-n-steps`, `--step-states`, `--no-latent-cache`, `--loader-workers` 추가. 스텝 상태에서 에포크 중간 재개 |
+| `experiments/uhd/train.py` | `--rank`(1~512, 기본 32), `--alpha`(기본 rank), `--grad-accum`, `--save-every-n-steps`, `--step-states`, `--no-latent-cache`, `--loader-workers`, `--max-steps` 추가. 스텝 상태에서 에포크 중간 재개. torchrun으로 GPU 여러 장 학습 |
 | `experiments/uhd/rs_moss/replay.py` | boost의 rank 32 고정 검사를 1~512로 완화. alpha = rank 조건은 유지 |
-| `experiments/uhd/rs_moss/epoch_order.py` | 학습 순서를 (seed, 에포크)로만 정해 중간 재개 때 같은 배치를 건너뛰게 함 |
+| `experiments/uhd/rs_moss/epoch_order.py` | 학습 순서를 (seed, 에포크)로만 정해 중간 재개 때 같은 배치를 건너뛰게 함. GPU 여러 장일 때도 모든 프로세스가 같은 순서를 나눠 가짐 |
 | `experiments/uhd/runpod/setup.sh` | venv, 원작자 버전 고정 설치, 커널 빌드, 모델 다운로드, 사전 검사 |
 | `experiments/uhd/runpod/train.sh` | 타임아웃 없는 장시간 학습 실행기, 큰 GPU용 메모리 값 |
 | `experiments/uhd/runpod/make_dataset.py` | 폴더 목록으로 4K bucket TOML 생성 |
 
-`--ada-1k`는 rank 32 전용 커널이라 다른 rank, 누적과 함께 쓸 수 없게 막았습니다. 원작자는 rank 32와 캐시 경로만 검증했습니다. rank 512, latent 즉석 인코딩, 중간 재개는 이 포크에서 CPU 테스트까지만 했고 GPU 실측은 아직 없습니다.
+`--ada-1k`는 rank 32 전용 커널이라 다른 rank, 누적과 함께 쓸 수 없게 막았습니다. 원작자는 GPU 한 장, rank 32, 캐시 경로만 검증했습니다. rank 512, latent 즉석 인코딩, 중간 재개, GPU 여러 장은 이 포크에서 CPU 테스트까지만 했고 GPU 실측은 아직 없습니다.
 
 ## 학습 설정
 
@@ -53,6 +53,25 @@ MOSS_CACHED=1 bash runpod/train.sh r512_v1
 
 폴더별 반복 횟수는 `MOSS_DATA="/workspace/data/bd2_out_2:2 /workspace/data/bd2_2ck"`처럼 지정합니다. 결과는 `/workspace/runs/<이름>/`, 로그는 `experiments/uhd/logs/<이름>.log`에 남습니다.
 
+## GPU 2장
+
+`MOSS_GPUS=2`면 파드의 GPU 두 장에 프로세스를 하나씩 띄웁니다(torchrun). 두 장이 같은 순서의 배치를 번갈아 맡고, 업데이트마다 LoRA 기울기를 평균 내서 같은 가중치를 유지합니다.
+
+```bash
+# 속도 확인: 60 업데이트 후 끝납니다. 로그의 STEP_TIME 줄이 업데이트당 시간입니다(이미지 2장분).
+MOSS_GPUS=2 bash runpod/train.sh speed2 --max-steps 60
+
+# 본 학습
+MOSS_GPUS=2 MOSS_CACHED=1 bash runpod/train.sh r512_2gpu
+```
+
+- 업데이트 한 번이 이미지 2장(배치 2)입니다. 7만 장 1에포크가 3만 5천 업데이트이고, `MOSS_SAVE_STEPS=2500`은 이미지 5,000장마다 저장입니다.
+- LR은 원작자 값(1e-4)을 그대로 씁니다. 배치가 2배라 같은 LR에서 업데이트 크기가 달라질 수 있으니 첫 저장본을 확인하세요.
+- 이어 학습은 같은 GPU 수로만 됩니다. 상태에 GPU 수를 기록하고 다르면 시작하지 않습니다.
+- 프로세스마다 가용 RAM 28GB(2장이면 56GB)가 필요합니다. 학습 기울기를 맞추는 동기화 버퍼 때문에 GPU당 VRAM을 약 5GB 더 씁니다.
+- 기울기 평균은 업데이트마다 약 4.75GB(rank 512, FP32)를 GPU끼리 주고받습니다. GPU 직결(P2P)이 막힌 서버면 호스트 메모리를 거쳐 느려집니다. 속도 확인 결과로 판단하세요.
+- `--audit`와 `--ada-1k`는 한 장에서만 됩니다.
+
 ## 이어 학습
 
 중간에 끊기면 마지막 스텝 상태에서 새 이름으로 다시 시작합니다. 데이터 폴더와 설정은 그대로 둡니다. 이미 학습한 배치는 건너뛰고 같은 순서로 이어갑니다.
@@ -72,7 +91,8 @@ MOSS_CACHED=1 bash runpod/train.sh r512_v1b --resume /workspace/runs/r512_v1/mos
 | `MOSS_DATA` | `/workspace/data` | 데이터 폴더 목록, 공백 구분 |
 | `MOSS_DATASET` | 없음 | 직접 만든 TOML을 쓸 때 |
 | `MOSS_RUNS` | `/workspace/runs` | 출력 폴더 |
-| `MOSS_GPU` | 0 | GPU 번호 |
+| `MOSS_GPU` | 0 | GPU 번호 (여러 장이면 시작 번호) |
+| `MOSS_GPUS` | 1 | 학습에 쓸 GPU 수 |
 | `MOSS_RANK`, `MOSS_LR`, `MOSS_EPOCHS` | 512, 1e-4, 1 | 학습 기본값. 7만 장이면 1에포크가 7만 스텝 |
 | `MOSS_SAVE_STEPS` | 2500 | LoRA와 재개용 상태를 저장하는 간격 |
 | `MOSS_LATENT_CACHE` | 0 | 1이면 latent도 디스크에 캐시 (fp32, 4K 한 장에 16.6MB) |
