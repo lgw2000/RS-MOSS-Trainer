@@ -5,6 +5,8 @@
 #   runpod/train.sh <run-name> [extra train.py options]
 #
 # Later options override the defaults below, e.g. --rank 256 or --lr 5e-5.
+# Defaults: text outputs cached, latents encoded each step, 4 loader workers,
+# LoRA + resumable state every 2,500 updates (two latest states kept).
 set -euo pipefail
 cd "$(dirname "$0")/.."   # experiments/uhd
 label=${1:?usage: runpod/train.sh <run-name> [train.py options]}
@@ -33,8 +35,10 @@ export CUDA_DEVICE_ORDER=PCI_BUS_ID CUBLAS_WORKSPACE_CONFIG=:4096:8 PYTHONHASHSE
 export PYTORCH_ALLOC_CONF=expandable_segments:True TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$PWD/.triton}"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 WANDB_DISABLED=true TOKENIZERS_PARALLELISM=false
 
-# Author's 4K settings: tiled VAE 1280/192, low-memory encoder, automatic backward and routing.
-export MOSS_TILE="${MOSS_TILE:-1280}" MOSS_OVERLAP="${MOSS_OVERLAP:-192}" MOSS_LIGHT_VAE="${MOSS_LIGHT_VAE:-1}"
+# Author's low-memory encoder, automatic backward and routing. The author tiled the
+# 4K VAE encode (1280/192) only to fit 16 GB cards; tiles change the latents, so a
+# large GPU encodes the full frame. Set MOSS_TILE=1280 to use the author's tiling.
+export MOSS_TILE="${MOSS_TILE:-}" MOSS_OVERLAP="${MOSS_OVERLAP:-192}" MOSS_LIGHT_VAE="${MOSS_LIGHT_VAE:-1}"
 export MOSS_BWD="${MOSS_BWD:-auto}" MOSS_ROUTE="${MOSS_ROUTE:-auto}"
 
 # Large-GPU changes. The author's 13,600 MiB planning limit, 40 swapped blocks and
@@ -48,9 +52,11 @@ extra=()
 [[ -f rs_moss/build/kv.so ]] || extra+=(--native-backward)
 audit=0
 for arg in "$@"; do [[ "$arg" == --audit || "$arg" == --audit=* ]] && audit=1; done
-(( audit )) || extra+=(--save-state)
+(( audit )) || extra+=(--save-state --save-every-n-steps "${MOSS_SAVE_STEPS:-2500}" --step-states)
+[[ "${MOSS_LATENT_CACHE:-0}" == 1 ]] || extra+=(--no-latent-cache)
+extra+=(--loader-workers "${MOSS_WORKERS:-4}")
 
-echo "start $label $(date '+%F %T') limit=${MOSS_LIMIT}MiB swap=$MOSS_SWAP keep=${MOSS_KEEP}MiB dataset=$toml"
+echo "start $label $(date '+%F %T') limit=${MOSS_LIMIT}MiB swap=$MOSS_SWAP keep=${MOSS_KEEP}MiB tile=${MOSS_TILE:-off} dataset=$toml"
 python -Bu train.py --mode boost \
     --dit "$M/diffusion_models/moss_image_base_bf16.safetensors" \
     --text-encoder "$M/text_encoders/qwen3.5_9b_int8_convrot.safetensors" \

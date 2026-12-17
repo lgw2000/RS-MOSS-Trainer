@@ -5,6 +5,7 @@ import json
 from contextlib import ExitStack
 import math
 import os
+import re
 from pathlib import Path
 import sys
 import tomllib
@@ -47,6 +48,22 @@ def options(argv=None):
         help="Also save the LoRA every N updates. Optimizer state is still saved only at epoch ends",
     )
     p.add_argument(
+        "--step-states",
+        action="store_true",
+        help="With --save-state, also keep the two latest step states so --resume works inside an epoch",
+    )
+    p.add_argument(
+        "--no-latent-cache",
+        action="store_true",
+        help="Encode images with the VAE every step instead of caching latents (text outputs stay cached)",
+    )
+    p.add_argument(
+        "--loader-workers",
+        type=int,
+        default=0,
+        help="Data loader worker processes (author used 0)",
+    )
+    p.add_argument(
         "--audit",
         type=positive,
         help="Measure this many updates, then exit without saving a LoRA. Default warmup is at most two updates.",
@@ -64,6 +81,10 @@ def options(argv=None):
         p.error("--ada-1k supports only rank/alpha 32 without gradient accumulation")
     if a.audit and (a.grad_accum != 1 or a.save_every_n_steps):
         p.error("--audit measures single updates. Use --grad-accum 1 and no step saves")
+    if a.step_states and not (a.save_state and a.save_every_n_steps and a.grad_accum == 1):
+        p.error("--step-states requires --save-state, --save-every-n-steps and --grad-accum 1")
+    if a.loader_workers < 0:
+        p.error("--loader-workers must be 0 or more")
     if a.ada_1k and (a.mode != "boost" or a.native_backward):
         p.error("--ada-1k requires --mode boost and custom backward")
     if a.audit_warmup is not None and (not a.audit or not 0 < a.audit_warmup < a.audit):
@@ -98,9 +119,22 @@ def dataset_check(path):
                 raise ValueError("Expected an existing image_dir without validation_split")
 
 
+STEP_STATE = re.compile(r".+-step\d{8}-state")
+
+
+def is_step_state(folder):
+    """sd-scripts names mid-epoch states <name>-step00001234-state."""
+    return STEP_STATE.fullmatch(Path(folder).name) is not None
+
+
 def resume_position(folder, total):
     state = json.loads((folder / "train_state.json").read_text())
     epoch, step = state["current_epoch"], state["current_step"]
+    if is_step_state(folder):
+        # Saved during epoch `epoch` (1-based) after `step` updates in total.
+        if type(epoch) is not int or type(step) is not int or not 0 < epoch <= total or step <= 0:
+            raise ValueError("Expected a step state inside the total --epochs")
+        return epoch, step
     if (
         type(epoch) is not int
         or type(step) is not int
@@ -151,13 +185,12 @@ def command(a):
         "--lr_scheduler",
         "constant",
         "--gradient_checkpointing",
-        "--cache_latents_to_disk",
         "--vae_batch_size",
         "1",
         "--gradient_accumulation_steps",
         str(a.grad_accum),
         "--max_data_loader_n_workers",
-        "0",
+        str(a.loader_workers),
         "--seed",
         str(a.seed),
         "--save_every_n_epochs",
@@ -182,9 +215,20 @@ def command(a):
         cmd += ["--save_state", "--save_state_on_train_end"]
     if a.save_every_n_steps:
         cmd += ["--save_every_n_steps", str(a.save_every_n_steps)]
+    if a.step_states:
+        # Keep the current and the previous step state only.
+        cmd += ["--save_last_n_steps_state", str(a.save_every_n_steps)]
+    if not a.no_latent_cache:
+        cmd += ["--cache_latents_to_disk"]
+    if a.loader_workers:
+        cmd += ["--persistent_data_loader_workers"]
     if a.resume:
-        epoch, _ = resume_position(a.resume, a.epochs)
-        cmd += ["--resume", str(a.resume), "--initial_epoch", str(epoch + 1)]
+        epoch, step = resume_position(a.resume, a.epochs)
+        if is_step_state(a.resume):
+            # Skip exactly the batches the interrupted run already trained on.
+            cmd += ["--resume", str(a.resume), "--initial_step", str(step), "--skip_until_initial_step"]
+        else:
+            cmd += ["--resume", str(a.resume), "--initial_epoch", str(epoch + 1)]
     if a.tokenizer:
         cmd += ["--tokenizer_cache_dir", str(a.tokenizer)]
     if a.mode != "stock":
@@ -204,6 +248,8 @@ def main():
     dataset_check(a.dataset)
     if a.resume:
         resume_position(a.resume, a.epochs)
+        if is_step_state(a.resume) and a.grad_accum != 1:
+            raise SystemExit("Resuming inside an epoch requires --grad-accum 1")
     fast = a.mode != "stock"
     if not (RUNTIME / "revision").is_file() or (RUNTIME / "revision").read_text().strip() != COMMIT:
         raise SystemExit("Run python bootstrap.py first")
@@ -247,8 +293,8 @@ def main():
     for mod in [mt, library, train_network]:
         if not Path(mod.__file__).resolve().is_relative_to(tree):
             raise RuntimeError("Another sd-scripts checkout was imported")
-    if a.save_every_n_steps:
-        # Only epoch-end states can be resumed by this trainer. Skip mid-epoch
+    if a.save_every_n_steps and not a.step_states:
+        # Without --step-states only epoch-end states are kept. Skip mid-epoch
         # optimizer states, which are large at high rank, and keep the LoRA saves.
         train_network.checkpoint_io.save_and_remove_state_stepwise = lambda *args, **kwargs: None
     tile_suffix = None
@@ -274,7 +320,12 @@ def main():
     mt.args_util.verify_command_line_training_args(args)
     a.output.mkdir(exist_ok=True, parents=True)
 
-    resumed_steps = resume_position(a.resume, a.epochs)[1] if a.resume else 0
+    resumed_epoch, resumed_steps = resume_position(a.resume, a.epochs) if a.resume else (0, 0)
+    mid_resume = bool(a.resume) and is_step_state(a.resume)
+    # Updates finished before this run's global_step 0. sd-scripts restarts at 0
+    # after an epoch-end resume, and at the position inside the epoch after a
+    # step-state resume; the latter is corrected in on_step_start.
+    step_offset = [resumed_steps]
 
     class Trainer(mt.MossImageNetworkTrainer):
         cycle = None
@@ -289,7 +340,7 @@ def main():
             return strategy
 
         def _save_model(self, *, steps, **kwargs):
-            return super()._save_model(steps=steps + resumed_steps, **kwargs)
+            return super()._save_model(steps=steps + step_offset[0], **kwargs)
 
         def assert_extra_args(self, args, train_dataset_group, val_dataset_group):
             if val_dataset_group is not None:
@@ -310,13 +361,17 @@ def main():
             if resumed_steps and not self.offset_registered:
                 if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
                     raise ValueError("Expected matching optimizer schedule and saved step")
-                updates_per_epoch = math.ceil(
-                    int(self._metadata["ss_num_batches_per_epoch"]) / args.gradient_accumulation_steps
-                )
-                if updates_per_epoch * (args.initial_epoch - 1) != resumed_steps:
-                    raise ValueError("Batch count changed since epoch-end snapshot")
+                batches = int(self._metadata["ss_num_batches_per_epoch"])
+                if mid_resume:
+                    if (resumed_steps - 1) // batches + 1 != resumed_epoch:
+                        raise ValueError("Batch count changed since the step state was saved")
+                    step_offset[0] = resumed_steps // batches * batches
+                else:
+                    updates_per_epoch = math.ceil(batches / args.gradient_accumulation_steps)
+                    if updates_per_epoch * (args.initial_epoch - 1) != resumed_steps:
+                        raise ValueError("Batch count changed since epoch-end snapshot")
                 handle = accelerator.register_save_state_pre_hook(
-                    lambda models, weights, output_dir: record_cumulative_step(resumed_steps, output_dir)
+                    lambda models, weights, output_dir: record_cumulative_step(step_offset[0], output_dir)
                 )
                 stack.callback(handle.remove)
                 self.offset_registered = True
@@ -359,6 +414,10 @@ def main():
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
     with ExitStack() as stack:
+        if a.step_states or mid_resume:
+            from rs_moss.epoch_order import epoch_order
+
+            stack.enter_context(epoch_order(a.seed, resumed_steps))
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))
