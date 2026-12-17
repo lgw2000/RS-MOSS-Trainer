@@ -43,6 +43,7 @@ def main():
     parser.add_argument(
         "--archive", type=Path, help="verified local flash_attn source tarball for an offline build"
     )
+    parser.add_argument("--ada-1k", action="store_true", help="Build the additional Ada mixed-1K dS producer")
     args = parser.parse_args()
     import torch
 
@@ -74,6 +75,9 @@ def main():
         (work / "build").mkdir()
         specialize(fa / "flash_attn/src", work / "build/dkv.h")
         shutil.copyfile(ROOT / "kv.cu", work / "kv.cu")
+        if args.ada_1k:
+            from rs_moss.ada.build import specialize_ada
+            specialize_ada(work, once)
         includes = [
             torchroot / "include",
             torchroot / "include/torch/csrc/api/include",
@@ -141,8 +145,9 @@ def main():
             cwd=work,
             check=True,
         )
-        (work / "kv.so").replace(output / "kv.so")
-        print("Built", output / "kv.so")
+        target = output / ("ada_dstream.so" if args.ada_1k else "kv.so")
+        (work / "kv.so").replace(target)
+        print("Built", target)
 
 
 if __name__ == "__main__":

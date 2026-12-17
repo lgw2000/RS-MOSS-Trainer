@@ -6,6 +6,12 @@ MOSS-Image Base용 LoRA 학습기입니다. [sd-scripts 순정](https://github.c
 
 ![순전파 중간값을 보관해 역전파에서 재사용하는 과정](docs/replay.png)
 
+## Ada 전용 혼합 1K 실험판
+
+[실행 방법과 검증 범위](experiments/uhd/ADA.md) · [학습 커널](experiments/uhd/rs_moss/ada)
+
+RTX 4070 Ti SUPER에서 혼합 1K 학습 시간이 평균 3.141초에서 0.951초로 줄었습니다. 최대 할당량은 6,288 MiB에서 13,123 MiB로 늘었습니다. `--ada-1k`는 실측한 네 가지 입력 길이만 지원합니다.
+
 ## 4K LoRA 실험판
 
 [코드와 성능표](experiments/uhd) · [실행 방법](experiments/uhd/RUN.md) · [보고서 PDF](experiments/uhd/report/MOSS-4K-LoRA.pdf) · [알고리즘](experiments/uhd/report/MOSS-4K-algorithm.png) · [실측 CSV](experiments/uhd/report/measurements.csv)

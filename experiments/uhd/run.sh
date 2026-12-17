@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "$0")"
 mkdir -p logs results
 gpu=$1; size=$2; opt=$3; swaps=$4; label=$5; shift 5
-[[ "$gpu" =~ ^[01]$ && "$size" =~ ^(square|uhd|square_tiled|uhd_tiled|mixed|small)$ && "$label" =~ ^[a-z0-9_]+$ && "$swaps" =~ ^[0-9]+$ ]]
+[[ "$gpu" =~ ^[01]$ && "$size" =~ ^(square|uhd|square_tiled|uhd_tiled|mixed|mix1k|small)$ && "$label" =~ ^[a-z0-9_]+$ && "$swaps" =~ ^[0-9]+$ ]]
 exec 9<run.sh
 flock -w 1500 9 || exit 2
 export CUDA_VISIBLE_DEVICES=$(nvidia-smi -i "$gpu" --query-gpu=uuid --format=csv,noheader)
@@ -18,7 +18,11 @@ M="${MOSS_MODELS:-$PWD/models}"
 export MOSS_RUNS="${MOSS_RUNS:-$PWD/runs}"
 D="$MOSS_RUNS"
 [[ ! -e "results/$label.json" && ! -e "logs/$label.log" && ! -e "$D/$label" ]]
-if [[ ! -d "$D" ]]; then "$P" prepare.py; fi
+if [[ "$size" == mix1k ]]; then
+    if [[ ! -f "$D/mix1k.toml" ]]; then "$P" -m rs_moss.ada.dataset; fi
+elif [[ ! -d "$D" ]]; then
+    "$P" prepare.py
+fi
 if [[ "$size" == uhd && -f "$D/square/Altai_moss_te.npz" && ! -f "$D/uhd/Altai_moss_te.npz" ]]; then cp -n "$D/square/"*_moss_te.npz "$D/uhd/"; fi
 if [[ -f "$D/$size/Altai_moss_te.npz" && -f "$D/$size/Coast_moss_te.npz" ]]; then export MOSS_CACHED=${MOSS_CACHED:-1}; fi
 if [[ "$size" == *_tiled || "$size" == mixed ]]; then
@@ -34,6 +38,16 @@ if [[ "$size" == *_tiled || "$size" == mixed ]]; then
     export MOSS_TILE=1280 MOSS_CACHED=${MOSS_CACHED:-$ready} MOSS_LIGHT_VAE=1
 fi
 if [[ "$size" == uhd ]]; then export MOSS_LIGHT_VAE=1; fi
+if [[ "$size" == mix1k ]]; then
+    export MOSS_TILE=1280 MOSS_OVERLAP=192 MOSS_LIGHT_VAE=1
+    ready=1
+    for folder in 1344x768 768x1344 1024x1024; do
+        for name in Altai Coast; do
+            if [[ ! -f "$D/mix1k/$folder/${name}_moss_te.npz" ]]; then ready=0; fi
+        done
+    done
+    export MOSS_CACHED=${MOSS_CACHED:-$ready}
+fi
 export MOSS_SWAP=$swaps
 ram=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
 avail=$(nvidia-smi -i "$gpu" --query-gpu=memory.free --format=csv,noheader,nounits)

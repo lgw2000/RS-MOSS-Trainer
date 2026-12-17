@@ -36,8 +36,10 @@ class Finished(Exception):
 
 def audit(trainer, args, config):
     rows = []
-    warm = min(2, config.audit//3)
     total = config.audit
+    warm = config.audit_warmup if config.audit_warmup is not None else min(2, total//3)
+    if not 0 <= warm < total:
+        raise ValueError("Warmup must leave at least one measured step")
     schedule = os.getenv("MOSS_AUDIT_REUSE")
     if schedule is not None and (len(schedule) != total or set(schedule) - {"0","1"}
                                  or config.mode != "boost" or os.getenv("MOSS_PROJ") != "both"):
@@ -68,6 +70,16 @@ def audit(trainer, args, config):
         seed=config.seed,
         native_backward=config.native_backward,
     )
+
+    # Serialize one immutable snapshot at a time. Propagate writer errors and
+    # count drains at the measured boundaries, outside the state-hash work.
+    pool = None
+    pending = None
+    if config.ada_1k:
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="progress")
+        report["async_progress"] = True
+        report["ada_1k"] = True
 
     class Measure(trainer):
         def on_step_start(
@@ -106,6 +118,8 @@ def audit(trainer, args, config):
                 torch.cuda.memory._record_memory_history(
                     enabled="all", context="alloc", stacks="python",
                     max_entries=150000, clear_history=True)
+            if len(rows) == warm and pending is not None:
+                pending.result()
             self.t0 = time.perf_counter()
             if len(rows) == warm:
                 self.begin = self.t0
@@ -118,6 +132,7 @@ def audit(trainer, args, config):
             return loss
 
         def sample_images(self, accelerator, args, epoch, global_step, *a, **kw):
+            nonlocal pending
             opt = accelerator._optimizers[0]
             if epoch == 0:
                 self.ps = [p for g in opt.param_groups for p in g["params"] if p.requires_grad]
@@ -177,7 +192,19 @@ def audit(trainer, args, config):
             row['peak_MiB']=torch.cuda.max_memory_allocated()/2**20
             row['reserved_MiB']=torch.cuda.max_memory_reserved()/2**20
             rows.append(row)
-            (config.output/"progress.json").write_text(json.dumps(rows))
+            progress = config.output / "progress.json"
+            if pool is None:
+                progress.write_text(json.dumps(rows))
+            else:
+                final = len(rows) == total
+                start_write = time.perf_counter()
+                if pending is not None:
+                    pending.result()
+                pending = pool.submit(progress.write_text, json.dumps(rows))
+                if final:
+                    pending.result()
+                    report["last_progress_seconds"] = time.perf_counter() - start_write
+                    end += report["last_progress_seconds"]
             print("STEP", step, round(row["seconds"], 4), flush=True)
             if len(rows) == total:
                 report.update(
@@ -209,4 +236,9 @@ def audit(trainer, args, config):
             Measure().train(args)
     except Finished:
         return
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
+            if pending is not None:
+                pending.result()
     raise RuntimeError("Not enough updates for --audit. Increase --epochs.")

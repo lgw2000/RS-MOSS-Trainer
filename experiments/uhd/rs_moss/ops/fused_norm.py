@@ -55,7 +55,8 @@ def _grad(G, W, S, R, row, offset, col):
 
 
 @triton.jit
-def _norm(X, W, INV, G, OUT, S, B, R, WIDTH: tl.constexpr, EPS: tl.constexpr, BACK: tl.constexpr):
+def _norm(X, W, INV, G, OUT, S, B, R, WIDTH: tl.constexpr, EPS: tl.constexpr, BACK: tl.constexpr,
+          SKIP=None):
     row = tl.program_id(0)
     lane4 = tl.arange(0, 128)
     # Torch cuda float32 sum and mean both instantiate vt0=input_vec_size=4.
@@ -87,6 +88,9 @@ def _norm(X, W, INV, G, OUT, S, B, R, WIDTH: tl.constexpr, EPS: tl.constexpr, BA
         if BACK:
             grad = _grad(G, W, S, R, row, offset, col)
             y = grad * inv + (2.0 * x) * scale
+            if SKIP is not None:
+                # Match the cast on the original norm output before autograd's add.
+                y = tl.load(SKIP + offset).to(tl.float32) + _round(y)
         else:
             w = tl.load(W + col).to(tl.float32)
             y = (x * inv).to(tl.bfloat16).to(tl.float32) * w
@@ -115,10 +119,14 @@ def supported(x, w):
     )
 
 
-def _launch(x, w, inv, g, eps, s=None, b=None, r=None):
+def _launch(x, w, inv, g, eps, s=None, b=None, r=None, *, skip=None):
+    if skip is not None and not (g is not None and skip.shape == x.shape and
+            skip.device == x.device and skip.dtype == x.dtype and skip.is_contiguous()
+            and not skip.is_neg()):
+        raise ValueError("invalid residual gradient")
     out = torch.empty_like(x)
     with torch.cuda.device(x.device):
-        _norm[(inv.numel(),)](x, w, inv, g, out, s, b, r, x.size(-1), eps, g is not None,
+        _norm[(inv.numel(),)](x, w, inv, g, out, s, b, r, x.size(-1), eps, g is not None, skip,
                               num_warps=1, enable_fp_fusion=False)
     return out
 

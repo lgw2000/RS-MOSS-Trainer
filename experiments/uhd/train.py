@@ -20,6 +20,8 @@ def positive(value):
 def options(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mode", choices=("stock", "boost"), default="boost")
+    p.add_argument("--ada-1k", action="store_true", help="Opt in to Ada mixed-1K MOSS training (see ADA.md)")
+    p.add_argument("--audit-warmup", type=int, help="Number of updates to exclude from --audit timing")
     p.add_argument("--native-backward", action="store_true", help="Disable custom attention backward")
     for name in ("dit", "text-encoder", "vae", "dataset", "output"):
         p.add_argument("--" + name, type=Path, required=True)
@@ -32,9 +34,13 @@ def options(argv=None):
     p.add_argument(
         "--audit",
         type=positive,
-        help="Measure this many updates, then exit without saving a LoRA. Up to two warmup updates.",
+        help="Measure this many updates, then exit without saving a LoRA. Default warmup is at most two updates.",
     )
     a = p.parse_args(argv)
+    if a.ada_1k and (a.mode != "boost" or a.native_backward):
+        p.error("--ada-1k requires --mode boost and custom backward")
+    if a.audit_warmup is not None and (not a.audit or not 0 < a.audit_warmup < a.audit):
+        p.error("--audit-warmup requires --audit with at least one warmup and one timed update")
     if not 0 < a.lr < float("inf") or a.audit and a.audit <= 0:
         p.error("Require a finite positive LR and at least one update if auditing")
     if not __debug__ or int(os.getenv("WORLD_SIZE", "1")) != 1:
@@ -159,6 +165,9 @@ def command(a):
 
 def main():
     a = options()
+    if a.ada_1k:
+        from rs_moss import ada
+        ada.configure(os.environ)
     control = os.getenv("MOSS_STOCK_STREAM") == "1"
     if control and (a.mode != "stock" or not a.audit or a.native_backward or
                     os.getenv("MOSS_ROUTE") != "a" or os.getenv("MOSS_HOST") == "1"):
@@ -191,6 +200,8 @@ def main():
 
         if not supports_boost(torch, triton):
             raise SystemExit(f"Boost requires {BOOST_REQUIREMENT}")
+        if a.ada_1k:
+            ada.check_device(torch)
         if available() < 28000 * 2**20:
             raise SystemExit("Need at least 28000 MiB available system RAM to start Boost")
     if a.audit or 'MOSS_LIMIT' in os.environ:
@@ -277,7 +288,10 @@ def main():
                 from rs_moss.low_control import stock_stream
                 self.cycle = stack.enter_context(stock_stream(accelerator.unwrap_model(unet)))
             if fast and self.cycle is None:
-                from rs_moss.runtime import activate
+                if a.ada_1k:
+                    from rs_moss.ada.single_pass import activate
+                else:
+                    from rs_moss.runtime import activate
 
                 from rs_moss.guard import isolate_probes
                 with isolate_probes():
