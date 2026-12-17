@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1584" viewBox="0 0 1120 1584" role="img" aria-label="MOSS 4K · 활성값 압축과 역전파 분리"><title>MOSS 4K · 활성값 압축과 역전파 분리</title><desc>순전파 중 블록 입력과 FFN 직전 중간값, 일부 어텐션 출력을 무손실 압축한다. 역전파는 FFN이 끝난 다음 어텐션을 처리한다.</desc>
+<rect x="0" y="0" width="1120" height="1584" rx="0" fill="#fbfcf9" stroke="none" stroke-width="1"/>
+<path d="M70 47h8l-6 21h-8Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M82 47h8l-6 21h-8Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M94 47h8l-6 21h-8Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#006e5b" />
+<path d="M106 47h8l-6 21h-8Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#39b694" />
+<text x="130" y="65" fill="#102b34" font-family="Lato, Arial, Noto Sans CJK KR, sans-serif" font-size="19" font-weight="800" text-anchor="start" letter-spacing="1.2" data-max="420" style="font-variant-numeric:tabular-nums">RS    /    MOSS–IMAGE     +     LoRA</text>
+<text x="1056" y="65" fill="#536b72" font-family="Fira Code, Consolas, monospace" font-size="18" font-weight="600" text-anchor="end" letter-spacing="-0.4" data-max="480" style="font-variant-numeric:tabular-nums">2026.12.17     /     ACTIVATIONS     /     02</text>
+<path d="M64 89 L1056 89" fill="none" stroke="#102b34" stroke-width="2" stroke-dasharray="none"/>
+<text x="64" y="169" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="54" font-weight="900" text-anchor="start" letter-spacing="-2" data-max="992" style="font-variant-numeric:tabular-nums">역전파를 둘로 나누면 무엇이 줄까?</text>
+<text x="64" y="221" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="24" font-weight="500" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">어텐션과 FFN의 임시값이 동시에 VRAM을 차지하는 시간을 줄인다.</text>
+<path d="M64 1515 L1056 1515" fill="none" stroke="#d4dfdf" stroke-width="2" stroke-dasharray="none"/>
+<text x="64" y="1551" fill="#536b72" font-family="Lato, Arial, Noto Sans CJK KR, sans-serif" font-size="18" font-weight="750" text-anchor="start" letter-spacing="0.55" data-max="840" style="font-variant-numeric:tabular-nums">RTX 4070 Ti SUPER  ·  16,384 MiB     /     3840 × 2160     /     BF16     /     RANK 32</text>
+<text x="1056" y="1551" fill="#006e5b" font-family="Fira Code, Consolas, monospace" font-size="19" font-weight="600" text-anchor="end" letter-spacing="-0.4" data-max="130" style="font-variant-numeric:tabular-nums">02   /   04</text>
+<text x="64" y="302" fill="#006e5b" font-family="Fira Code, Consolas, monospace" font-size="18" font-weight="650" text-anchor="start" letter-spacing="0.45" data-max="992" style="font-variant-numeric:tabular-nums">01</text>
+<text x="117" y="303" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="30" font-weight="800" text-anchor="start" letter-spacing="-0.4" data-max="690" style="font-variant-numeric:tabular-nums">한 블록의 저장과 복원</text>
+<text x="1056" y="303" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="19" font-weight="550" text-anchor="end" letter-spacing="-0.4" data-max="375" style="font-variant-numeric:tabular-nums">7,168 MiB  ·  활성값 RAM 13,312 MiB</text>
+<rect x="64" y="334" width="992" height="570" rx="12" fill="#edf3f2" stroke="none" stroke-width="1"/>
+<text x="89" y="379" fill="#006e5b" font-family="Fira Code, Consolas, monospace" font-size="18" font-weight="650" text-anchor="start" letter-spacing="0.45" data-max="967" style="font-variant-numeric:tabular-nums">GPU   /   FORWARD</text>
+<text x="1032" y="379" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="19" font-weight="600" text-anchor="end" letter-spacing="-0.4" data-max="520" style="font-variant-numeric:tabular-nums">순전파     ·     왼쪽에서 오른쪽으로</text>
+<rect x="89" y="405" width="119" height="89" rx="8" fill="#dbf4e8" stroke="#8ec6b5" stroke-width="1.8"/>
+<text x="148.5" y="445.5" fill="#006e5b" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="105" style="font-variant-numeric:tabular-nums">입력 X</text>
+<text x="148.5" y="473.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="103" style="font-variant-numeric:tabular-nums">블록 시작</text>
+<rect x="89" y="736" width="119" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="148.5" y="776.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="105" style="font-variant-numeric:tabular-nums">입력 dX</text>
+<text x="148.5" y="804.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="103" style="font-variant-numeric:tabular-nums">전달</text>
+<path d="M214 449 L236 449" fill="none" stroke="#102b34" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M244 449l-10.8 -5.76l0 11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M244 780 L222 780" fill="none" stroke="#2457ab" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M214 780l10.8 5.759999999999999l-1.410793112617751e-15 -11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<rect x="250" y="405" width="204" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="352" y="445.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="190" style="font-variant-numeric:tabular-nums">어텐션</text>
+<text x="352" y="473.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="188" style="font-variant-numeric:tabular-nums">Q · K · V 계산</text>
+<rect x="250" y="736" width="204" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="352" y="776.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="190" style="font-variant-numeric:tabular-nums">어텐션 역전파</text>
+<text x="352" y="804.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="188" style="font-variant-numeric:tabular-nums">X에서 재개</text>
+<path d="M460 449 L481 449" fill="none" stroke="#102b34" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M489 449l-10.8 -5.76l0 11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M489 780 L468 780" fill="none" stroke="#2457ab" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M460 780l10.8 5.759999999999999l-1.410793112617751e-15 -11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<rect x="495" y="405" width="198" height="89" rx="8" fill="#dbf4e8" stroke="#8ec6b5" stroke-width="1.8"/>
+<text x="594" y="445.5" fill="#006e5b" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="184" style="font-variant-numeric:tabular-nums">중간값 M</text>
+<text x="594" y="473.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="182" style="font-variant-numeric:tabular-nums">잔차 덧셈 후</text>
+<rect x="495" y="736" width="198" height="89" rx="8" fill="#e6eefc" stroke="#9eb8dd" stroke-width="1.8"/>
+<text x="594" y="776.5" fill="#2457ab" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="184" style="font-variant-numeric:tabular-nums">FFN 임시값 해제</text>
+<text x="594" y="804.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="182" style="font-variant-numeric:tabular-nums">작업 공간 반환</text>
+<path d="M699 449 L720 449" fill="none" stroke="#102b34" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M728 449l-10.8 -5.76l0 11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M728 780 L707 780" fill="none" stroke="#2457ab" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M699 780l10.8 5.759999999999999l-1.410793112617751e-15 -11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<rect x="734" y="405" width="129" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="798.5" y="445.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="115" style="font-variant-numeric:tabular-nums">FFN</text>
+<text x="798.5" y="473.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="113" style="font-variant-numeric:tabular-nums">피드포워드</text>
+<rect x="734" y="736" width="129" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="798.5" y="776.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="115" style="font-variant-numeric:tabular-nums">FFN 역전파</text>
+<text x="798.5" y="804.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="113" style="font-variant-numeric:tabular-nums">M에서 재개</text>
+<path d="M869 449 L889 449" fill="none" stroke="#102b34" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M897 449l-10.8 -5.76l0 11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#102b34" />
+<path d="M897 780 L877 780" fill="none" stroke="#2457ab" stroke-width="2.8" stroke-dasharray="none"/>
+<path d="M869 780l10.8 5.759999999999999l-1.410793112617751e-15 -11.52Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<rect x="903" y="405" width="128" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="967" y="445.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="114" style="font-variant-numeric:tabular-nums">출력 Y</text>
+<text x="967" y="473.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="112" style="font-variant-numeric:tabular-nums">블록 끝</text>
+<rect x="903" y="736" width="128" height="89" rx="8" fill="#ffffff" stroke="#d4dfdf" stroke-width="1.8"/>
+<text x="967" y="776.5" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="750" text-anchor="middle" letter-spacing="-0.4" data-max="114" style="font-variant-numeric:tabular-nums">출력 dY</text>
+<text x="967" y="804.5" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="18" font-weight="500" text-anchor="middle" letter-spacing="-0.4" data-max="112" style="font-variant-numeric:tabular-nums">기울기</text>
+<path d="M148.5 495 L148.5 546" fill="none" stroke="#006e5b" stroke-width="3" stroke-dasharray="none"/>
+<path d="M148.5 555l6.479999999999999 -12.15l-12.959999999999999 7.935711258474848e-16Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#006e5b" />
+<path d="M352 495 L352 546" fill="none" stroke="#006e5b" stroke-width="3" stroke-dasharray="none"/>
+<path d="M352 555l6.479999999999999 -12.15l-12.959999999999999 7.935711258474848e-16Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#006e5b" />
+<path d="M594 495 L594 546" fill="none" stroke="#006e5b" stroke-width="3" stroke-dasharray="none"/>
+<path d="M594 555l6.479999999999999 -12.15l-12.959999999999999 7.935711258474848e-16Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#006e5b" />
+<text x="698" y="533" fill="#006e5b" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="700" text-anchor="start" letter-spacing="-0.4" data-max="327" style="font-variant-numeric:tabular-nums">무손실 압축 후 RAM에 저장</text>
+<rect x="89" y="557" width="942" height="109" rx="8" fill="#102b34" stroke="none" stroke-width="1"/>
+<path d="M230 576 L230 647" fill="none" stroke="#3e5961" stroke-width="1.5" stroke-dasharray="none"/>
+<path d="M476 576 L476 647" fill="none" stroke="#3e5961" stroke-width="1.5" stroke-dasharray="none"/>
+<path d="M712 576 L712 647" fill="none" stroke="#3e5961" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="156" y="597" fill="#d9e5e6" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="550" text-anchor="middle" letter-spacing="-0.4" data-max="110" style="font-variant-numeric:tabular-nums">X</text>
+<text x="156" y="642" fill="#74e7c0" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="-0.4" data-max="110" style="font-variant-numeric:tabular-nums">42개</text>
+<text x="352" y="597" fill="#d9e5e6" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="550" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">어텐션 출력</text>
+<text x="352" y="642" fill="#74e7c0" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">6개</text>
+<text x="594" y="597" fill="#d9e5e6" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="550" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">M</text>
+<text x="594" y="642" fill="#74e7c0" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">42개</text>
+<text x="870" y="597" fill="#d9e5e6" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="550" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">RAM에 보관</text>
+<text x="870" y="642" fill="#74e7c0" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="29" font-weight="800" text-anchor="middle" letter-spacing="-0.4" data-max="203" style="font-variant-numeric:tabular-nums">총 90개</text>
+<path d="M150 667 v33 H349" stroke="#2457ab" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none" />
+<path d="M349 667 L349 700" fill="none" stroke="#2457ab" stroke-width="3" stroke-dasharray="none"/>
+<path d="M349 700 L349 723" fill="none" stroke="#2457ab" stroke-width="3" stroke-dasharray="none"/>
+<path d="M349 732l6.479999999999999 -12.15l-12.959999999999999 7.935711258474848e-16Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<path d="M594 667 v33 H798" stroke="#2457ab" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none" />
+<path d="M798 700 L798 723" fill="none" stroke="#2457ab" stroke-width="3" stroke-dasharray="none"/>
+<path d="M798 732l6.479999999999999 -12.15l-12.959999999999999 7.935711258474848e-16Z" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill="#2457ab" />
+<text x="402" y="707" fill="#2457ab" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="19" font-weight="700" text-anchor="start" letter-spacing="-0.4" data-max="176" style="font-variant-numeric:tabular-nums">필요할 때 복원</text>
+<text x="89" y="873" fill="#2457ab" font-family="Fira Code, Consolas, monospace" font-size="18" font-weight="650" text-anchor="start" letter-spacing="0.45" data-max="967" style="font-variant-numeric:tabular-nums">GPU   /   BACKWARD</text>
+<text x="1032" y="873" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="19" font-weight="600" text-anchor="end" letter-spacing="-0.4" data-max="520" style="font-variant-numeric:tabular-nums">역전파     ·     오른쪽에서 왼쪽으로</text>
+<text x="64" y="947" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">42개 블록의 입력과 중간값을 모두 저장했다. 어텐션 출력은 6개만 보관하고 36개는 다시 계산했다.</text>
+<text x="64" y="982" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">FFN 역전파 중에는 Q·K·V를 보관할 필요가 없다. 가중치는 BF16 그대로 전송했다.</text>
+<text x="64" y="1053" fill="#006e5b" font-family="Fira Code, Consolas, monospace" font-size="18" font-weight="650" text-anchor="start" letter-spacing="0.45" data-max="992" style="font-variant-numeric:tabular-nums">02</text>
+<text x="117" y="1054" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="30" font-weight="800" text-anchor="start" letter-spacing="-0.4" data-max="690" style="font-variant-numeric:tabular-nums">압축으로 분리 지점을 모두 보관</text>
+<text x="1056" y="1054" fill="#455f68" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="19" font-weight="550" text-anchor="end" letter-spacing="-0.4" data-max="375" style="font-variant-numeric:tabular-nums">동일한 활성값 묶음의 최대 크기</text>
+<text x="64" y="1127" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="650" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">압축 전</text>
+<text x="64" y="1180" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="23" font-weight="650" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">압축 후</text>
+<rect x="237" y="1102" width="625" height="31" rx="4" fill="#c1cfd2" stroke="none" stroke-width="1"/>
+<rect x="723.7248244696957" y="1102" width="138.2751755303043" height="31" rx="3" fill="#efae99" stroke="none" stroke-width="1"/>
+<rect x="237" y="1155" width="480.0551036427381" height="31" rx="4" fill="#006e5b" stroke="none" stroke-width="1"/>
+<path d="M723.7248244696957 1088 L723.7248244696957 1198" fill="none" stroke="#102b34" stroke-width="2.4" stroke-dasharray="5 4"/>
+<text x="733.7248244696957" y="1091" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="17" font-weight="650" text-anchor="start" letter-spacing="-0.4" data-max="165" style="font-variant-numeric:tabular-nums">13,312 MiB 한도</text>
+<text x="1056" y="1127" fill="#102b34" font-family="Lato, Arial, Noto Sans CJK KR, sans-serif" font-size="24" font-weight="750" text-anchor="end" letter-spacing="-0.4" data-max="165" style="font-variant-numeric:tabular-nums">17,094 MiB</text>
+<text x="1056" y="1180" fill="#006e5b" font-family="Lato, Arial, Noto Sans CJK KR, sans-serif" font-size="24" font-weight="800" text-anchor="end" letter-spacing="-0.4" data-max="165" style="font-variant-numeric:tabular-nums">13,130 MiB</text>
+<rect x="64" y="1230" width="992" height="47" rx="0" fill="#102b34" stroke="none" stroke-width="1"/>
+<text x="83" y="1260.56" fill="#ecf7f5" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="650" text-anchor="start" letter-spacing="-0.4" data-max="364" style="font-variant-numeric:tabular-nums">역전파 처리</text>
+<text x="734" y="1260.56" fill="#ecf7f5" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="650" text-anchor="end" letter-spacing="-0.4" data-max="263" style="font-variant-numeric:tabular-nums">압축 끔</text>
+<text x="1037" y="1260.56" fill="#ecf7f5" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="650" text-anchor="end" letter-spacing="-0.4" data-max="272" style="font-variant-numeric:tabular-nums">압축 켬</text>
+<text x="83" y="1312.266" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="550" text-anchor="start" letter-spacing="-0.4" data-max="364" style="font-variant-numeric:tabular-nums">한 번에 처리</text>
+<text x="734" y="1312.266" fill="#b53629" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="750" text-anchor="end" letter-spacing="-0.4" data-max="263" style="font-variant-numeric:tabular-nums">OOM</text>
+<text x="1037" y="1312.266" fill="#b53629" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="750" text-anchor="end" letter-spacing="-0.4" data-max="272" style="font-variant-numeric:tabular-nums">OOM</text>
+<path d="M64 1332 L1056 1332" fill="none" stroke="#d4dfdf" stroke-width="1.25" stroke-dasharray="none"/>
+<rect x="64" y="1332" width="992" height="55" rx="0" fill="#f0f4f3" stroke="none" stroke-width="1"/>
+<text x="83" y="1367.266" fill="#102b34" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="550" text-anchor="start" letter-spacing="-0.4" data-max="364" style="font-variant-numeric:tabular-nums">어텐션과 FFN 분리</text>
+<text x="734" y="1367.266" fill="#b53629" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="750" text-anchor="end" letter-spacing="-0.4" data-max="263" style="font-variant-numeric:tabular-nums">OOM</text>
+<text x="1037" y="1367.266" fill="#006e5b" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="22" font-weight="800" text-anchor="end" letter-spacing="-0.4" data-max="272" style="font-variant-numeric:tabular-nums">6/6 완료 · 저장</text>
+<path d="M64 1387 L1056 1387" fill="none" stroke="#d4dfdf" stroke-width="1.25" stroke-dasharray="none"/>
+<text x="64" y="1434" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">부스트를 켜고 네 조합을 각각 시험했다. 세 실패는 첫 업데이트 중 FFN을 재계산할 때 발생했다.</text>
+<text x="64" y="1472" fill="#536b72" font-family="Noto Sans CJK KR, Noto Sans KR, Malgun Gothic, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="-0.4" data-max="992" style="font-variant-numeric:tabular-nums">활성값 RAM을 16,384 MiB로 늘리면 역전파를 분리한 무압축 경로도 완주했다.</text>
+</svg>

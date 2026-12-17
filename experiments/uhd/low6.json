@@ -1,0 +1,189 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "resolution": [
+    3840,
+    2160
+  ],
+  "limit_MiB": 6144,
+  "activation_pool_GiB": 13,
+  "warmup_per_run": 1,
+  "measured_per_run": 2,
+  "reference_7GiB": "low7_norm0",
+  "dq_scratch": {
+    "measured_full_bytes": 1198522368,
+    "grouped_shape_bytes": 199753728,
+    "full_trace_peak_bytes": 6895242240
+  },
+  "runs": [
+    {
+      "run": "low6_pack4a0",
+      "mode": "packet",
+      "counters": {
+        "situ_reuse": 252,
+        "situ_direct_forward": 252,
+        "situ_input_bytes": 267662524416,
+        "situ_packet_bytes": 196291347550,
+        "situ_storage_bytes": 217475801088,
+        "situ_direct_backward": 126
+      },
+      "mean_s": 32.28865900150049,
+      "updates_s": [
+        32.845711510999536,
+        31.222990203001245,
+        33.31986447599775
+      ],
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "peak_MiB": 5966.33837890625,
+      "reserved_MiB": 6144.0,
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    {
+      "run": "low6_buf4a0",
+      "mode": "reuse",
+      "counters": {
+        "situ_reuse": 252
+      },
+      "mean_s": 33.484330954499455,
+      "updates_s": [
+        32.771050096002,
+        32.532915666997724,
+        34.40935745599563
+      ],
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "peak_MiB": 5966.33837890625,
+      "reserved_MiB": 6144.0,
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    {
+      "run": "low6_buf4a1",
+      "mode": "reuse",
+      "counters": {
+        "situ_reuse": 252
+      },
+      "mean_s": 33.458411258503475,
+      "updates_s": [
+        32.634902849000355,
+        32.51860900000611,
+        34.36846659800358
+      ],
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "peak_MiB": 5966.33837890625,
+      "reserved_MiB": 6144.0,
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    {
+      "run": "low6_pack4a1",
+      "mode": "packet",
+      "counters": {
+        "situ_reuse": 252,
+        "situ_direct_forward": 252,
+        "situ_input_bytes": 267662524416,
+        "situ_packet_bytes": 196291347550,
+        "situ_storage_bytes": 217475801088,
+        "situ_direct_backward": 126
+      },
+      "mean_s": 32.328575945499324,
+      "updates_s": [
+        33.05577112500032,
+        31.285395858998527,
+        33.34241635699436
+      ],
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "peak_MiB": 5966.33837890625,
+      "reserved_MiB": 6144.0,
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    }
+  ],
+  "loop_average_s": {
+    "reuse": 33.471371106501465,
+    "packet": 32.30861747349991
+  },
+  "pair_packet_saved_pct": [
+    3.57084020768913,
+    3.376834913872373
+  ],
+  "packet_saved_pct": 3.473875119432157,
+  "epoch": {
+    "label": "low6_epoch_pack4a0",
+    "status": "saved",
+    "route": "a",
+    "limit_MiB": 6144,
+    "host_budget_GiB": 13,
+    "steps": 6,
+    "split_requested": true,
+    "flash_kept": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "split_blocks": [
+      42,
+      42,
+      42,
+      42,
+      42,
+      42
+    ],
+    "torch_allocated_peak_MiB": 5966.33837890625,
+    "torch_reserved_peak_MiB": 6144.0,
+    "nvidia_smi_device_sampled_peak_MiB": 6566,
+    "device_samples": 860,
+    "activation_payload_peak_GiB": 12.821857512928545,
+    "activation_raw_peak_GiB": 16.69321060180664,
+    "activation_pool_peak_GiB": 13.0,
+    "process_rss_high_water_GiB": 25.706161499023438,
+    "trainer_metadata_seconds": 208.1693503856659,
+    "vs_reference": {
+      "names_and_bytes": 756,
+      "sha256": "6298ff700bac6115d13cb868cc600811b9646c6b2842cc65902d22a3e69976a3"
+    },
+    "counters": {
+      "situ_reuse": 504,
+      "situ_direct_forward": 504,
+      "situ_input_bytes": 535327801344,
+      "situ_packet_bytes": 392550530352,
+      "situ_storage_bytes": 434953838592,
+      "situ_direct_backward": 252
+    },
+    "reference": "epoch_ref13_r0"
+  }
+}

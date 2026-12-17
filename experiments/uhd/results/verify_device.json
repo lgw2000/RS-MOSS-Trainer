@@ -1,0 +1,97 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "packets": [
+    {
+      "kind": "normal-16398",
+      "bytes": 100749312,
+      "sent": 72899353,
+      "packed": true,
+      "equal": true
+    },
+    {
+      "kind": "normal-16399",
+      "bytes": 100755456,
+      "sent": 72904467,
+      "packed": true,
+      "equal": true
+    },
+    {
+      "kind": "normal-32414",
+      "bytes": 199151616,
+      "sent": 144103436,
+      "packed": true,
+      "equal": true
+    },
+    {
+      "kind": "normal-32415",
+      "bytes": 199157760,
+      "sent": 144107073,
+      "packed": true,
+      "equal": true
+    },
+    {
+      "kind": "all words",
+      "bytes": 33554432,
+      "sent": 31850240,
+      "packed": true,
+      "equal": true
+    },
+    {
+      "kind": "raw fallback",
+      "bytes": 33554432,
+      "sent": 33554432,
+      "packed": false,
+      "equal": true
+    }
+  ],
+  "vae": [
+    {
+      "w": 2048,
+      "h": 2048,
+      "kind": "whole",
+      "stock": {
+        "seconds": 1.422956870868802,
+        "peak_MiB": 11517.61767578125,
+        "hash": "d5db9e9673479d3999b9124fb7dd0a8bf8c50f6bc5f9ae554f873c9dc7ddfdfa"
+      },
+      "last": {
+        "seconds": 1.1851309321355075,
+        "peak_MiB": 8561.17626953125,
+        "hash": "d5db9e9673479d3999b9124fb7dd0a8bf8c50f6bc5f9ae554f873c9dc7ddfdfa"
+      },
+      "equal": true
+    },
+    {
+      "w": 2048,
+      "h": 2048,
+      "kind": "tile",
+      "stock": {
+        "seconds": 1.41476009786129,
+        "peak_MiB": 4757.21533203125,
+        "hash": "f2dce6f71ee36d075074ab7db4c4e36d9775922672b5d117c81aaf1dbe4029bc"
+      },
+      "last": {
+        "seconds": 1.409360223915428,
+        "peak_MiB": 3596.27392578125,
+        "hash": "f2dce6f71ee36d075074ab7db4c4e36d9775922672b5d117c81aaf1dbe4029bc"
+      },
+      "equal": true
+    },
+    {
+      "w": 3840,
+      "h": 2160,
+      "kind": "tile",
+      "stock": {
+        "seconds": 2.8170506609603763,
+        "peak_MiB": 4812.2021484375,
+        "hash": "0c0efd99ce02bc15a7b2242290d79879ea24ee8a101fa1f071a0e41128de23c7"
+      },
+      "last": {
+        "seconds": 2.8201077920384705,
+        "peak_MiB": 3651.2607421875,
+        "hash": "0c0efd99ce02bc15a7b2242290d79879ea24ee8a101fa1f071a0e41128de23c7"
+      },
+      "equal": true
+    }
+  ]
+}

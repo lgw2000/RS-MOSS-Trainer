@@ -1,0 +1,65 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "checks": [
+    {
+      "rows": 32415,
+      "route": "a",
+      "transposed": false,
+      "random_tail": false,
+      "bytes": 199157760,
+      "sent": 144106687,
+      "chunks": 1,
+      "packed": 1,
+      "pages": 1,
+      "equal": true
+    },
+    {
+      "rows": 43691,
+      "route": "a",
+      "transposed": false,
+      "random_tail": false,
+      "bytes": 268437504,
+      "sent": 194235840,
+      "chunks": 2,
+      "packed": 2,
+      "pages": 1,
+      "equal": true
+    },
+    {
+      "rows": 65537,
+      "route": "a",
+      "transposed": true,
+      "random_tail": true,
+      "bytes": 402659328,
+      "sent": 328458240,
+      "chunks": 2,
+      "packed": 1,
+      "pages": 2,
+      "equal": true
+    },
+    {
+      "rows": 65537,
+      "route": "a",
+      "transposed": false,
+      "random_tail": false,
+      "bytes": 402659328,
+      "sent": 291356797,
+      "chunks": 2,
+      "packed": 2,
+      "pages": 2,
+      "equal": true
+    },
+    {
+      "rows": 65537,
+      "route": "r",
+      "transposed": true,
+      "random_tail": false,
+      "bytes": 402659328,
+      "sent": 402659328,
+      "chunks": 1,
+      "packed": 0,
+      "pages": 2,
+      "equal": true
+    }
+  ]
+}

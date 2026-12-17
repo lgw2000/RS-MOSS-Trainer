@@ -1,0 +1,50 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "raw_tests": 10,
+  "runs": [
+    {
+      "dtype": "torch.bfloat16",
+      "host": false,
+      "exhaustive": 65536,
+      "shape_tests": 19,
+      "escapes": 90,
+      "mixed": true,
+      "fallback": true,
+      "cross_stream": true,
+      "exact": true
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "host": true,
+      "exhaustive": 65536,
+      "shape_tests": 19,
+      "escapes": 90,
+      "mixed": true,
+      "fallback": true,
+      "cross_stream": true,
+      "exact": true
+    },
+    {
+      "dtype": "torch.float16",
+      "host": false,
+      "exhaustive": 65536,
+      "shape_tests": 19,
+      "escapes": 90,
+      "mixed": true,
+      "fallback": true,
+      "cross_stream": true,
+      "exact": true
+    },
+    {
+      "dtype": "torch.float16",
+      "host": true,
+      "exhaustive": 65536,
+      "shape_tests": 19,
+      "escapes": 90,
+      "mixed": true,
+      "fallback": true,
+      "cross_stream": true,
+      "exact": true
+    }
+  ]
+}

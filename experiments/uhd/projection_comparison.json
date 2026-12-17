@@ -1,0 +1,664 @@
+{
+  "NVIDIA GeForce RTX 4070 Ti SUPER": {
+    "training": {
+      "before": "tshared0",
+      "after": "trow0",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 1.1032577981089475,
+      "throughput": 1.0111556535993544,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "raw_reference": {
+        "before": "traw0",
+        "after": "trow0",
+        "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": 1.4447575216293251,
+        "throughput": 1.0146593675313254,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+        }
+      },
+      "panel_rows": 2048,
+      "runs": {
+        "tshared0": {
+          "steps": [
+            30.053458430999854,
+            26.055024760999913,
+            27.5409042350002
+          ],
+          "mean_s": 26.813863269999956,
+          "wire_GiB": 63.46462971623987,
+          "peak_MiB": 12310.0107421875,
+          "cache": {
+            "extra_pinned_GiB": 6.184235796332359,
+            "init_seconds": 2.2844293950001884
+          }
+        },
+        "trow0": {
+          "steps": [
+            33.00517209300051,
+            25.56213112399928,
+            27.44110873599857
+          ],
+          "mean_s": 26.51803723249941,
+          "wire_GiB": 63.46462971623987,
+          "peak_MiB": 12310.0107421875,
+          "cache": {
+            "extra_pinned_GiB": 6.184235796332359,
+            "init_seconds": 2.499619612999595
+          }
+        }
+      }
+    },
+    "paired": {
+      "cases": [
+        {
+          "m": 32414,
+          "key": "q",
+          "before_ms": 5.4404129996328265,
+          "after_ms": 5.319387500094308,
+          "saved_percent": 2.2245645605707964,
+          "wins": 22
+        },
+        {
+          "m": 32414,
+          "key": "k",
+          "before_ms": 5.466098999932001,
+          "after_ms": 5.32321749960829,
+          "saved_percent": 2.613957418727464,
+          "wins": 24
+        },
+        {
+          "m": 32414,
+          "key": "v",
+          "before_ms": 5.097780000141938,
+          "after_ms": 4.865052500463207,
+          "saved_percent": 4.565271543147231,
+          "wins": 24
+        },
+        {
+          "m": 32415,
+          "key": "q",
+          "before_ms": 5.480298999827937,
+          "after_ms": 5.34026749937766,
+          "saved_percent": 2.555179935523111,
+          "wins": 23
+        },
+        {
+          "m": 32415,
+          "key": "k",
+          "before_ms": 5.493894000210275,
+          "after_ms": 5.3499030000239145,
+          "saved_percent": 2.620927891598379,
+          "wins": 23
+        },
+        {
+          "m": 32415,
+          "key": "v",
+          "before_ms": 5.133615500199085,
+          "after_ms": 4.842973000450002,
+          "saved_percent": 5.661555676263874,
+          "wins": 24
+        }
+      ],
+      "pairs": 144,
+      "wins": 140,
+      "raw_fallbacks": 3,
+      "sum_of_medians_ms": [
+        32.11210049994406,
+        31.04080100001738
+      ],
+      "saved_percent": 3.336124025672338
+    },
+    "packed": {
+      "sum_of_medians_ms": {
+        "full": 14.859248161315918,
+        "rows2048": 14.289040088653564,
+        "rows3072": 16.007359743118286,
+        "direct_128_64_8_1": 98.01300621032715
+      },
+      "direct_time_ratio": 6.5960945766752195,
+      "rows_saved_percent": 3.837395179567793
+    },
+    "decode_comparison": {
+      "sum_of_medians_ms": {
+        "full": 14.766879796981812,
+        "rows2048": 14.078480005264282,
+        "once_128_64_8_1": 28.743680000305176,
+        "direct_128_64_8_1": 94.57009601593018
+      },
+      "direct_time_ratio": 6.404203008089716,
+      "rows_saved_percent": 4.6617823208544795,
+      "once_vs_direct_saved_percent": 69.60595239803568,
+      "decode_groups_per_weight": [
+        254,
+        254,
+        254
+      ]
+    },
+    "common_2048": {
+      "training": {
+        "before": "tshared0",
+        "after": "trow0",
+        "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": 1.1032577981089475,
+        "throughput": 1.0111556535993544,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+        },
+        "raw_reference": {
+          "before": "traw0",
+          "after": "trow0",
+          "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+          "dataset": "uhd_tiled",
+          "swaps": 40,
+          "tile_and_overlap_px": [
+            1280,
+            192
+          ],
+          "host_reference": false,
+          "warmup": 1,
+          "measured": 2,
+          "saved_percent": 1.4447575216293251,
+          "throughput": 1.0146593675313254,
+          "preloop_host_rng_equal": true,
+          "first_batch_host_rng_equal": true,
+          "initial_parameters_and_torch_rng_equal": true,
+          "loss_and_norm_matched": 3,
+          "states_matched": 2,
+          "final_parameters": {
+            "names_and_bytes": 504,
+            "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+          }
+        },
+        "panel_rows": 2048,
+        "runs": {
+          "tshared0": {
+            "steps": [
+              30.053458430999854,
+              26.055024760999913,
+              27.5409042350002
+            ],
+            "mean_s": 26.813863269999956,
+            "wire_GiB": 63.46462971623987,
+            "peak_MiB": 12310.0107421875,
+            "cache": {
+              "extra_pinned_GiB": 6.184235796332359,
+              "init_seconds": 2.2844293950001884
+            }
+          },
+          "trow0": {
+            "steps": [
+              33.00517209300051,
+              25.56213112399928,
+              27.44110873599857
+            ],
+            "mean_s": 26.51803723249941,
+            "wire_GiB": 63.46462971623987,
+            "peak_MiB": 12310.0107421875,
+            "cache": {
+              "extra_pinned_GiB": 6.184235796332359,
+              "init_seconds": 2.499619612999595
+            }
+          }
+        }
+      },
+      "paired": {
+        "cases": [
+          {
+            "m": 32414,
+            "key": "q",
+            "before_ms": 5.439604001367115,
+            "after_ms": 5.300187500324682,
+            "saved_percent": 2.562989897929957,
+            "wins": 48
+          },
+          {
+            "m": 32414,
+            "key": "k",
+            "before_ms": 5.438328500531497,
+            "after_ms": 5.27654699908453,
+            "saved_percent": 2.9748387106655283,
+            "wins": 48
+          },
+          {
+            "m": 32414,
+            "key": "v",
+            "before_ms": 5.089679998491192,
+            "after_ms": 4.851657500694273,
+            "saved_percent": 4.676570980247863,
+            "wins": 48
+          },
+          {
+            "m": 32415,
+            "key": "q",
+            "before_ms": 5.4860440013726475,
+            "after_ms": 5.326487500497024,
+            "saved_percent": 2.9084072390907156,
+            "wins": 47
+          },
+          {
+            "m": 32415,
+            "key": "k",
+            "before_ms": 5.454923501019948,
+            "after_ms": 5.312542500178097,
+            "saved_percent": 2.610137444003191,
+            "wins": 48
+          },
+          {
+            "m": 32415,
+            "key": "v",
+            "before_ms": 5.127295000420418,
+            "after_ms": 4.8755529987829505,
+            "saved_percent": 4.909840405454046,
+            "wins": 48
+          }
+        ],
+        "pairs": 288,
+        "wins": 287,
+        "raw_fallbacks": 3,
+        "sum_of_medians_ms": [
+          32.03587500320282,
+          30.942974999561557
+        ],
+        "saved_percent": 3.4114879132597364
+      },
+      "edges": {
+        "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+        "odd_tail": true,
+        "offset": true,
+        "partial_block": true,
+        "dense_retries": 4,
+        "rejected": 2,
+        "signatures": 1
+      },
+      "packed": {
+        "sum_of_medians_ms": {
+          "full": 14.859248161315918,
+          "rows2048": 14.289040088653564,
+          "rows3072": 16.007359743118286,
+          "direct_128_64_8_1": 98.01300621032715
+        },
+        "direct_time_ratio": 6.5960945766752195,
+        "rows_saved_percent": 3.837395179567793
+      }
+    }
+  },
+  "NVIDIA GeForce RTX 5060 Ti": {
+    "training": {
+      "before": "tshared1",
+      "after": "trow1",
+      "gpu": "NVIDIA GeForce RTX 5060 Ti",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": -1.6269446991358905,
+      "throughput": 0.9839910104160622,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+      },
+      "raw_reference": {
+        "before": "traw1",
+        "after": "trow1",
+        "gpu": "NVIDIA GeForce RTX 5060 Ti",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": -0.5527292148465479,
+        "throughput": 0.9945030908741864,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+        }
+      },
+      "panel_rows": 3072,
+      "runs": {
+        "tshared1": {
+          "steps": [
+            75.67481913100028,
+            69.1661133120001,
+            72.26978490699958
+          ],
+          "mean_s": 70.73370195749999,
+          "wire_GiB": 63.46630569733679,
+          "peak_MiB": 12303.35693359375,
+          "cache": {
+            "extra_pinned_GiB": 6.184235796332359,
+            "init_seconds": 5.385141225000098
+          }
+        },
+        "trow1": {
+          "steps": [
+            77.07282578000013,
+            70.72531371599871,
+            73.0067512250007
+          ],
+          "mean_s": 71.88450017200012,
+          "wire_GiB": 63.46630569733679,
+          "peak_MiB": 12303.35693359375,
+          "cache": {
+            "extra_pinned_GiB": 6.184235796332359,
+            "init_seconds": 5.602172922999671
+          }
+        }
+      }
+    },
+    "paired": {
+      "cases": [
+        {
+          "m": 32414,
+          "key": "q",
+          "before_ms": 15.236555000228691,
+          "after_ms": 15.159964500526257,
+          "saved_percent": 0.5026759638335876,
+          "wins": 12
+        },
+        {
+          "m": 32414,
+          "key": "k",
+          "before_ms": 15.274524999767891,
+          "after_ms": 15.387676499813097,
+          "saved_percent": -0.740785720321413,
+          "wins": 14
+        },
+        {
+          "m": 32414,
+          "key": "v",
+          "before_ms": 14.708880000398494,
+          "after_ms": 14.463702000284684,
+          "saved_percent": 1.6668706258203714,
+          "wins": 17
+        },
+        {
+          "m": 32415,
+          "key": "q",
+          "before_ms": 15.520032499807712,
+          "after_ms": 15.867185999923095,
+          "saved_percent": -2.2368091053912575,
+          "wins": 12
+        },
+        {
+          "m": 32415,
+          "key": "k",
+          "before_ms": 15.57332900028996,
+          "after_ms": 15.281115000107093,
+          "saved_percent": 1.876374667082581,
+          "wins": 15
+        },
+        {
+          "m": 32415,
+          "key": "v",
+          "before_ms": 14.548528500199609,
+          "after_ms": 14.601453999603109,
+          "saved_percent": -0.3637859279223665,
+          "wins": 14
+        }
+      ],
+      "pairs": 144,
+      "wins": 84,
+      "raw_fallbacks": 3,
+      "sum_of_medians_ms": [
+        90.86185000069236,
+        90.76109800025733
+      ],
+      "saved_percent": 0.11088482177531445
+    },
+    "packed": {
+      "sum_of_medians_ms": {
+        "full": 44.01628828048706,
+        "rows2048": 42.34763240814209,
+        "rows3072": 44.13699150085449,
+        "direct_128_64_8_1": 213.8227996826172
+      },
+      "direct_time_ratio": 4.857810779501991,
+      "rows_saved_percent": -0.27422398635312817
+    },
+    "decode_comparison": {
+      "sum_of_medians_ms": {
+        "full": 44.120975971221924,
+        "rows2048": 42.494112491607666,
+        "once_128_64_8_1": 63.892191886901855,
+        "direct_128_64_8_1": 216.60009384155273
+      },
+      "direct_time_ratio": 4.909231699290401,
+      "rows_saved_percent": 3.687278995540322,
+      "once_vs_direct_saved_percent": 70.50223259199497,
+      "decode_groups_per_weight": [
+        254,
+        254,
+        254
+      ]
+    },
+    "common_2048": {
+      "training": {
+        "before": "tshared1",
+        "after": "tcommon1",
+        "gpu": "NVIDIA GeForce RTX 5060 Ti",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": -0.8881952734175247,
+        "throughput": 0.9911962418297758,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+        },
+        "raw_reference": {
+          "before": "traw1",
+          "after": "tcommon1",
+          "gpu": "NVIDIA GeForce RTX 5060 Ti",
+          "dataset": "uhd_tiled",
+          "swaps": 40,
+          "tile_and_overlap_px": [
+            1280,
+            192
+          ],
+          "host_reference": false,
+          "warmup": 1,
+          "measured": 2,
+          "saved_percent": 0.17821149366138433,
+          "throughput": 1.0017852965402445,
+          "preloop_host_rng_equal": true,
+          "first_batch_host_rng_equal": true,
+          "initial_parameters_and_torch_rng_equal": true,
+          "loss_and_norm_matched": 3,
+          "states_matched": 2,
+          "final_parameters": {
+            "names_and_bytes": 504,
+            "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+          }
+        },
+        "panel_rows": 2048,
+        "runs": {
+          "tshared1": {
+            "steps": [
+              75.67481913100028,
+              69.1661133120001,
+              72.26978490699958
+            ],
+            "mean_s": 70.73370195749999,
+            "wire_GiB": 63.46630569733679,
+            "peak_MiB": 12303.35693359375,
+            "cache": {
+              "extra_pinned_GiB": 6.184235796332359,
+              "init_seconds": 5.385141225000098
+            }
+          },
+          "tcommon1": {
+            "steps": [
+              76.61127508499703,
+              70.42538003400114,
+              72.26721909799744
+            ],
+            "mean_s": 71.36195535499974,
+            "wire_GiB": 63.46630569733679,
+            "peak_MiB": 12303.35693359375,
+            "cache": {
+              "extra_pinned_GiB": 6.184235796332359,
+              "init_seconds": 5.268634476000443
+            }
+          }
+        }
+      },
+      "paired": {
+        "cases": [
+          {
+            "m": 32414,
+            "key": "q",
+            "before_ms": 15.619488999618625,
+            "after_ms": 14.972607499657897,
+            "saved_percent": 4.141502324285529,
+            "wins": 25
+          },
+          {
+            "m": 32414,
+            "key": "k",
+            "before_ms": 15.329131000726193,
+            "after_ms": 14.86658100020577,
+            "saved_percent": 3.0174574181570435,
+            "wins": 37
+          },
+          {
+            "m": 32414,
+            "key": "v",
+            "before_ms": 15.40009100062889,
+            "after_ms": 14.202969500729523,
+            "saved_percent": 7.773470298652652,
+            "wins": 33
+          },
+          {
+            "m": 32415,
+            "key": "q",
+            "before_ms": 15.280010999958904,
+            "after_ms": 15.094838499862817,
+            "saved_percent": 1.211861039213813,
+            "wins": 29
+          },
+          {
+            "m": 32415,
+            "key": "k",
+            "before_ms": 15.658813499612734,
+            "after_ms": 14.810800499617471,
+            "saved_percent": 5.415563573933846,
+            "wins": 34
+          },
+          {
+            "m": 32415,
+            "key": "v",
+            "before_ms": 14.867596000840422,
+            "after_ms": 14.268700500906562,
+            "saved_percent": 4.02819325935414,
+            "wins": 35
+          }
+        ],
+        "pairs": 288,
+        "wins": 193,
+        "raw_fallbacks": 3,
+        "sum_of_medians_ms": [
+          92.15513150138577,
+          88.21649750098004
+        ],
+        "saved_percent": 4.273917183164677
+      },
+      "edges": {
+        "gpu": "NVIDIA GeForce RTX 5060 Ti",
+        "odd_tail": true,
+        "offset": true,
+        "partial_block": true,
+        "dense_retries": 4,
+        "rejected": 2,
+        "signatures": 1
+      },
+      "packed": {
+        "sum_of_medians_ms": {
+          "full": 44.01628828048706,
+          "rows2048": 42.34763240814209,
+          "rows3072": 44.13699150085449,
+          "direct_128_64_8_1": 213.8227996826172
+        },
+        "direct_time_ratio": 4.857810779501991,
+        "rows_saved_percent": 3.790996327795104
+      }
+    }
+  }
+}

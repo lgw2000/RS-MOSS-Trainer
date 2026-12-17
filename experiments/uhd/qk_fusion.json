@@ -1,0 +1,468 @@
+[
+  {
+    "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+    "real_packets": {
+      "gpu": {
+        "packets": 12,
+        "samples_per_packet": 10,
+        "materialize_ms": 2.2262080311775208,
+        "direct_ms": 1.3104880154132843,
+        "saved_pct": 41.133622866317644,
+        "direct_faster": 12
+      },
+      "host": {
+        "packets": 8,
+        "samples_per_packet": 10,
+        "materialize_ms": 2.214024007320404,
+        "direct_ms": 1.3079679906368256,
+        "saved_pct": 40.923495575829946,
+        "direct_faster": 8
+      },
+      "all": {
+        "packets": 20,
+        "samples_per_packet": 10,
+        "materialize_ms": 2.217143952846527,
+        "direct_ms": 1.3088320195674896,
+        "saved_pct": 40.96765715698712,
+        "direct_faster": 20
+      },
+      "sum_of_packet_median_deltas_ms": [
+        8.203136086463928,
+        9.99734377861023
+      ]
+    },
+    "control_s": 27.00266268050018,
+    "direct_s": 26.938561527750153,
+    "no_qkv_reference": {
+      "run": "qzip_ref0",
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      }
+    },
+    "cached_qk_fraction": 0.125,
+    "cached_qk_compression_saved_pct": 25.24081461259532,
+    "transfer_GiB_per_step": 35.637631923891604,
+    "paired_runs": 2,
+    "measured_updates_per_mode": 4,
+    "peak_MiB": [
+      12596.04931640625,
+      12552.43505859375
+    ],
+    "mean_saved_ms": 64.10115275002681,
+    "saved_percent": 0.23738826614427833,
+    "control_then_direct": {
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "micro_medians_ms": {
+        "32414": {
+          "ref": 2.2150720357894897,
+          "fused": 1.2990080118179321,
+          "saved_pct": 41.355947308731956
+        },
+        "32415": {
+          "ref": 2.209775924682617,
+          "fused": 1.297760009765625,
+          "saved_pct": 41.27187307681353
+        }
+      },
+      "packet_tests": 6,
+      "measured_seconds": {
+        "control": [
+          26.017250347998925,
+          27.89232274999995
+        ],
+        "direct": [
+          25.94587950300047,
+          27.858435965999888
+        ]
+      },
+      "control_s": 26.970572942999752,
+      "direct_s": 26.916746005999812,
+      "peak_MiB": [
+        12596.04931640625,
+        12552.43505859375
+      ],
+      "backward": "wide",
+      "direct_qk": [
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 3,
+          "total": 9,
+          "projection_bytes": 1792364544,
+          "packed_bytes": 1368171504,
+          "transfer_bytes": 38292611982
+        },
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 5,
+          "total": 11,
+          "projection_bytes": 2190667776,
+          "packed_bytes": 1652190297,
+          "transfer_bytes": 38250472038
+        },
+        {
+          "rows": 32415,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991577600,
+          "packed_bytes": 1474422277,
+          "transfer_bytes": 38280759772
+        }
+      ],
+      "possible_qk_per_step": 84,
+      "skipped_base_intermediate_GiB_per_step": 1.947509765625,
+      "paired": {
+        "before": "qfusion_control0",
+        "after": "qfusion_direct0",
+        "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": 0.19957654260329694,
+        "throughput": 1.001999756470858,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+        }
+      }
+    },
+    "direct_then_control": {
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "micro_medians_ms": {
+        "32414": {
+          "ref": 2.2150720357894897,
+          "fused": 1.2990080118179321,
+          "saved_pct": 41.355947308731956
+        },
+        "32415": {
+          "ref": 2.209775924682617,
+          "fused": 1.297760009765625,
+          "saved_pct": 41.27187307681353
+        }
+      },
+      "packet_tests": 6,
+      "measured_seconds": {
+        "control": [
+          26.09832198100048,
+          27.940368882000257
+        ],
+        "direct": [
+          26.0292914390011,
+          27.863707559999966
+        ]
+      },
+      "control_s": 27.034752418000608,
+      "direct_s": 26.960377049500494,
+      "peak_MiB": [
+        12596.04931640625,
+        12552.43505859375
+      ],
+      "backward": "wide",
+      "direct_qk": [
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 3,
+          "total": 9,
+          "projection_bytes": 1792364544,
+          "packed_bytes": 1368171504,
+          "transfer_bytes": 38292611982
+        },
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 5,
+          "total": 11,
+          "projection_bytes": 2190667776,
+          "packed_bytes": 1652190297,
+          "transfer_bytes": 38250472038
+        },
+        {
+          "rows": 32415,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991577600,
+          "packed_bytes": 1474422277,
+          "transfer_bytes": 38280759772
+        }
+      ],
+      "possible_qk_per_step": 84,
+      "skipped_base_intermediate_GiB_per_step": 1.947509765625,
+      "paired": {
+        "before": "qreverse_control0",
+        "after": "qreverse_direct0",
+        "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": 0.27511022609030267,
+        "throughput": 1.0027586917038867,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+        }
+      }
+    }
+  },
+  {
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "real_packets": {
+      "gpu": {
+        "packets": 12,
+        "samples_per_packet": 10,
+        "materialize_ms": 3.8727999925613403,
+        "direct_ms": 2.0963199734687805,
+        "saved_pct": 45.87068845550311,
+        "direct_faster": 12
+      },
+      "host": {
+        "packets": 8,
+        "samples_per_packet": 10,
+        "materialize_ms": 3.880519986152649,
+        "direct_ms": 2.1050480008125305,
+        "saved_pct": 45.75345550791543,
+        "direct_faster": 8
+      },
+      "all": {
+        "packets": 20,
+        "samples_per_packet": 10,
+        "materialize_ms": 3.8738719820976257,
+        "direct_ms": 2.0963600277900696,
+        "saved_pct": 45.884633320925296,
+        "direct_faster": 20
+      },
+      "sum_of_packet_median_deltas_ms": [
+        17.556336283683777,
+        16.76966392993927
+      ]
+    },
+    "control_s": 78.30482141525022,
+    "direct_s": 79.60436850924998,
+    "no_qkv_reference": {
+      "run": "qzip_ref1",
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+      }
+    },
+    "cached_qk_fraction": 0.125,
+    "cached_qk_compression_saved_pct": 24.354657297129755,
+    "transfer_GiB_per_step": 35.63731879461557,
+    "paired_runs": 2,
+    "measured_updates_per_mode": 4,
+    "peak_MiB": [
+      12470.49755859375,
+      12427.78662109375
+    ],
+    "mean_saved_ms": -1299.547093999763,
+    "saved_percent": -1.6596003547575622,
+    "control_then_direct": {
+      "gpu": "NVIDIA GeForce RTX 5060 Ti",
+      "micro_medians_ms": {
+        "32414": {
+          "ref": 3.5849119424819946,
+          "fused": 2.0916320085525513,
+          "saved_pct": 41.654577794052564
+        },
+        "32415": {
+          "ref": 3.5299201011657715,
+          "fused": 2.074463963508606,
+          "saved_pct": 41.23198531254276
+        }
+      },
+      "packet_tests": 6,
+      "measured_seconds": {
+        "control": [
+          73.9137408359993,
+          77.9689897520002
+        ],
+        "direct": [
+          77.62664383800075,
+          81.35144097900047
+        ]
+      },
+      "control_s": 75.95962808149989,
+      "direct_s": 79.50422023600004,
+      "peak_MiB": [
+        12470.49755859375,
+        12427.78662109375
+      ],
+      "backward": "shared",
+      "direct_qk": [
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991516160,
+          "packed_bytes": 1474006798,
+          "transfer_bytes": 38325190012
+        },
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991516160,
+          "packed_bytes": 1513665288,
+          "transfer_bytes": 38280309672
+        },
+        {
+          "rows": 32415,
+          "gpu": 6,
+          "host": 5,
+          "total": 11,
+          "projection_bytes": 2190735360,
+          "packed_bytes": 1650013207,
+          "transfer_bytes": 38250249698
+        }
+      ],
+      "possible_qk_per_step": 84,
+      "skipped_base_intermediate_GiB_per_step": 1.9475126266479492,
+      "paired": {
+        "before": "qfusion_control1",
+        "after": "qfusion_direct1",
+        "gpu": "NVIDIA GeForce RTX 5060 Ti",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": -4.66641588963157,
+        "throughput": 0.9554163018770777,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+        }
+      }
+    },
+    "direct_then_control": {
+      "gpu": "NVIDIA GeForce RTX 5060 Ti",
+      "micro_medians_ms": {
+        "32414": {
+          "ref": 3.5849119424819946,
+          "fused": 2.0916320085525513,
+          "saved_pct": 41.654577794052564
+        },
+        "32415": {
+          "ref": 3.5299201011657715,
+          "fused": 2.074463963508606,
+          "saved_pct": 41.23198531254276
+        }
+      },
+      "packet_tests": 6,
+      "measured_seconds": {
+        "control": [
+          79.07438489200104,
+          82.19996771700062
+        ],
+        "direct": [
+          77.86618811600056,
+          81.50867024099898
+        ]
+      },
+      "control_s": 80.65001474900055,
+      "direct_s": 79.70451678249992,
+      "peak_MiB": [
+        12470.49755859375,
+        12427.78662109375
+      ],
+      "backward": "shared",
+      "direct_qk": [
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991516160,
+          "packed_bytes": 1474006798,
+          "transfer_bytes": 38325190012
+        },
+        {
+          "rows": 32414,
+          "gpu": 6,
+          "host": 4,
+          "total": 10,
+          "projection_bytes": 1991516160,
+          "packed_bytes": 1513665288,
+          "transfer_bytes": 38280309672
+        },
+        {
+          "rows": 32415,
+          "gpu": 6,
+          "host": 5,
+          "total": 11,
+          "projection_bytes": 2190735360,
+          "packed_bytes": 1650013207,
+          "transfer_bytes": 38250249698
+        }
+      ],
+      "possible_qk_per_step": 84,
+      "skipped_base_intermediate_GiB_per_step": 1.9475126266479492,
+      "paired": {
+        "before": "qreverse_control1",
+        "after": "qreverse_direct1",
+        "gpu": "NVIDIA GeForce RTX 5060 Ti",
+        "dataset": "uhd_tiled",
+        "swaps": 40,
+        "tile_and_overlap_px": [
+          1280,
+          192
+        ],
+        "host_reference": false,
+        "warmup": 1,
+        "measured": 2,
+        "saved_percent": 1.1723469232376549,
+        "throughput": 1.011862539347434,
+        "preloop_host_rng_equal": true,
+        "first_batch_host_rng_equal": true,
+        "initial_parameters_and_torch_rng_equal": true,
+        "loss_and_norm_matched": 3,
+        "states_matched": 2,
+        "final_parameters": {
+          "names_and_bytes": 504,
+          "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+        }
+      }
+    }
+  }
+]

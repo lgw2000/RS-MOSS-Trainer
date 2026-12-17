@@ -1,0 +1,68 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "splits": 2,
+  "boundary": 11264,
+  "checked": [
+    {
+      "mode": "wide",
+      "stripe": 0,
+      "n": 11263,
+      "checks": 2
+    },
+    {
+      "mode": "shared",
+      "stripe": 11264,
+      "n": 11263,
+      "checks": 2
+    },
+    {
+      "mode": "wide",
+      "stripe": 0,
+      "n": 11264,
+      "checks": 2
+    },
+    {
+      "mode": "shared",
+      "stripe": 11264,
+      "n": 11264,
+      "checks": 2
+    },
+    {
+      "mode": "wide",
+      "stripe": 0,
+      "n": 11265,
+      "checks": 2
+    },
+    {
+      "mode": "shared",
+      "stripe": 11264,
+      "n": 11265,
+      "checks": 2
+    },
+    {
+      "mode": "wide",
+      "stripe": 0,
+      "n": 11297,
+      "checks": 2
+    },
+    {
+      "mode": "shared",
+      "stripe": 11264,
+      "n": 11297,
+      "checks": 2
+    },
+    {
+      "mode": "wide",
+      "stripe": 0,
+      "n": 11329,
+      "checks": 2
+    },
+    {
+      "mode": "shared",
+      "stripe": 11264,
+      "n": 11329,
+      "checks": 2
+    }
+  ],
+  "cuda_rng_unchanged": true
+}

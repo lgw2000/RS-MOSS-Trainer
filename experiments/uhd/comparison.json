@@ -1,0 +1,695 @@
+{
+  "runs": {
+    "refcache2": {
+      "mean_seconds": 22.46959976828657,
+      "measured": [
+        22.421766782877967,
+        22.454953056992963,
+        22.465127089992166
+      ],
+      "peak_allocated_MiB": 12730.8310546875,
+      "mode": "stock",
+      "host_reference": false
+    },
+    "refhost4": {
+      "mean_seconds": 71.54027667304035,
+      "measured": [
+        71.5287295060698,
+        71.51960405497812
+      ],
+      "peak_allocated_MiB": 11890.0703125,
+      "mode": "stock",
+      "host_reference": true
+    },
+    "selective2": {
+      "mean_seconds": 9.479967877268791,
+      "measured": [
+        9.277286023832858,
+        9.77696622395888,
+        9.331829842878506
+      ],
+      "peak_allocated_MiB": 11046.13232421875,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        16398,
+        16399,
+        16398
+      ],
+      "split_backward": 168,
+      "inputs_gpu": [
+        42,
+        42,
+        42
+      ],
+      "flash_saved": [
+        42,
+        42,
+        42
+      ],
+      "packed": [
+        0,
+        0,
+        0
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 3.9409446716308594,
+      "activation_bytes_saved_percent": 0.0,
+      "total_transfer_GiB": 20.53813934326172
+    },
+    "selective4": {
+      "mean_seconds": 28.683528866036795,
+      "measured": [
+        27.715952686965466,
+        29.614852169062942
+      ],
+      "peak_allocated_MiB": 12464.3984375,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        32414,
+        32415
+      ],
+      "split_backward": 126,
+      "inputs_gpu": [
+        21,
+        21
+      ],
+      "flash_saved": [
+        42,
+        42
+      ],
+      "packed": [
+        40,
+        40
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 9.975966578815132,
+      "activation_bytes_saved_percent": 14.626365190217093,
+      "total_transfer_GiB": 35.983183157630265
+    },
+    "ti_auto4": {
+      "mean_seconds": 87.51287552155554,
+      "measured": [
+        85.35344107705168,
+        89.63684966415167
+      ],
+      "peak_allocated_MiB": 12464.3984375,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        32414,
+        32415
+      ],
+      "split_backward": 126,
+      "inputs_gpu": [
+        21,
+        21
+      ],
+      "flash_saved": [
+        42,
+        42
+      ],
+      "packed": [
+        40,
+        40
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 9.976353568490595,
+      "activation_bytes_saved_percent": 14.623053359231386,
+      "total_transfer_GiB": 35.98395713698119
+    },
+    "ti_raw4": {
+      "mean_seconds": 89.07701174041722,
+      "measured": [
+        87.11743383295834,
+        90.9998381480109
+      ],
+      "peak_allocated_MiB": 11864.9267578125,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        32414,
+        32415
+      ],
+      "split_backward": 126,
+      "inputs_gpu": [
+        21,
+        21
+      ],
+      "flash_saved": [
+        32,
+        32
+      ],
+      "packed": [
+        0,
+        0
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 9.830294609069824,
+      "activation_bytes_saved_percent": 0.0,
+      "total_transfer_GiB": 35.69183921813965
+    },
+    "tunedauto4": {
+      "mean_seconds": 28.703532851999626,
+      "measured": [
+        27.716967897024006,
+        29.658135675126687
+      ],
+      "peak_allocated_MiB": 12464.3984375,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        32414,
+        32415
+      ],
+      "split_backward": 126,
+      "inputs_gpu": [
+        21,
+        21
+      ],
+      "flash_saved": [
+        42,
+        42
+      ],
+      "packed": [
+        null,
+        null
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 8.847209659870714,
+      "activation_bytes_saved_percent": 24.286189150696135,
+      "total_transfer_GiB": 33.72566931974143
+    },
+    "tunedraw4": {
+      "mean_seconds": 29.52062362257857,
+      "measured": [
+        28.575729347998276,
+        30.432699856115505
+      ],
+      "peak_allocated_MiB": 11864.9267578125,
+      "mode": "boost",
+      "host_reference": false,
+      "rows": [
+        32414,
+        32415
+      ],
+      "split_backward": 126,
+      "inputs_gpu": [
+        21,
+        21
+      ],
+      "flash_saved": [
+        32,
+        32
+      ],
+      "packed": [
+        null,
+        null
+      ],
+      "host_limit_GiB": 10.0,
+      "active_host_GiB": 9.830294609069824,
+      "activation_bytes_saved_percent": 0.0,
+      "total_transfer_GiB": 35.69183921813965
+    }
+  },
+  "comparisons": [
+    {
+      "before": "refcache2",
+      "after": "selective2",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "square_tiled",
+      "swaps": 32,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 3,
+      "saved_percent": 57.80980535911125,
+      "throughput": 2.3702189774465916,
+      "preloop_host_rng_equal": false,
+      "first_batch_host_rng_equal": null,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 4,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "9eb546542d6d4ac4d833cef1e2441745bfae33e7b10970fb7acd91e41c16baeb"
+      }
+    },
+    {
+      "before": "refhost4",
+      "after": "selective4",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": true,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 59.90576190090964,
+      "throughput": 2.4941239624720235,
+      "preloop_host_rng_equal": false,
+      "first_batch_host_rng_equal": null,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      }
+    },
+    {
+      "before": "tunedraw4",
+      "after": "selective4",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 2.835626940826308,
+      "throughput": 1.0291838134858278,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": null,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      }
+    },
+    {
+      "before": "tunedraw4",
+      "after": "tunedauto4",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 2.767864192252356,
+      "throughput": 1.0284665575764491,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": null,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      }
+    },
+    {
+      "before": "tunedauto4",
+      "after": "selective4",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 0.06969172075776964,
+      "throughput": 1.0006974032398963,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      }
+    },
+    {
+      "before": "ti_raw4",
+      "after": "ti_auto4",
+      "gpu": "NVIDIA GeForce RTX 5060 Ti",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": 1.7559370125928675,
+      "throughput": 1.01787321247919,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "db8d2c03b48cab3676c449e4804c8a74844f1b875ee816ce59cad815fb8f6ed7"
+      }
+    }
+  ],
+  "device_checks": {
+    "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+    "packets": 6,
+    "page_roundtrips": 5,
+    "vae": [
+      {
+        "w": 2048,
+        "h": 2048,
+        "kind": "whole",
+        "stock": {
+          "seconds": 1.422956870868802,
+          "peak_MiB": 11517.61767578125,
+          "hash": "d5db9e9673479d3999b9124fb7dd0a8bf8c50f6bc5f9ae554f873c9dc7ddfdfa"
+        },
+        "last": {
+          "seconds": 1.1851309321355075,
+          "peak_MiB": 8561.17626953125,
+          "hash": "d5db9e9673479d3999b9124fb7dd0a8bf8c50f6bc5f9ae554f873c9dc7ddfdfa"
+        },
+        "equal": true
+      },
+      {
+        "w": 2048,
+        "h": 2048,
+        "kind": "tile",
+        "stock": {
+          "seconds": 1.41476009786129,
+          "peak_MiB": 4757.21533203125,
+          "hash": "f2dce6f71ee36d075074ab7db4c4e36d9775922672b5d117c81aaf1dbe4029bc"
+        },
+        "last": {
+          "seconds": 1.409360223915428,
+          "peak_MiB": 3596.27392578125,
+          "hash": "f2dce6f71ee36d075074ab7db4c4e36d9775922672b5d117c81aaf1dbe4029bc"
+        },
+        "equal": true
+      },
+      {
+        "w": 3840,
+        "h": 2160,
+        "kind": "tile",
+        "stock": {
+          "seconds": 2.8170506609603763,
+          "peak_MiB": 4812.2021484375,
+          "hash": "0c0efd99ce02bc15a7b2242290d79879ea24ee8a101fa1f071a0e41128de23c7"
+        },
+        "last": {
+          "seconds": 2.8201077920384705,
+          "peak_MiB": 3651.2607421875,
+          "hash": "0c0efd99ce02bc15a7b2242290d79879ea24ee8a101fa1f071a0e41128de23c7"
+        },
+        "equal": true
+      }
+    ],
+    "optimized_full_uhd": {
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "size": [
+        3840,
+        2160
+      ],
+      "runs": [
+        {
+          "name": "Altai",
+          "seconds": 3.5965974328573793,
+          "peak_MiB": 12567.09814453125,
+          "hash": "766afdc6c0476bb10dd66036b4c31a51afa32331bc9eb459ab726e378b9eed0b"
+        },
+        {
+          "name": "Coast",
+          "seconds": 3.3869676489848644,
+          "peak_MiB": 12567.09814453125,
+          "hash": "681111cd9d2f301c86b4cb7f7d302619ff3b92075800f1f5bfdf08d67b5d7d68"
+        }
+      ]
+    }
+  },
+  "separate_uhd_rng_diagnostic": {
+    "host_initial": [
+      "e36b9abf8e1afc3ea4f6d9075379771c3baabb13b5d89b536e8142515995f746",
+      "357b9df9081b3528fcba2dff6bc3bd5bdab596a5c012a66f1df27a74fe9c186c"
+    ],
+    "py_initial_index": [
+      288,
+      294
+    ],
+    "np_initial_index": [
+      624,
+      624
+    ],
+    "first_batch_host": [
+      "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966"
+    ]
+  },
+  "mixed": {
+    "saved": {
+      "names_and_bytes": 756,
+      "sha256": "c894b9c84ac329d3131715af17d7e737024370f9f9b7e40a0f8f30f445067e28"
+    },
+    "steps": [
+      {
+        "step": 1,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10721543974,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10721543974,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 12096248320,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10721543974,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23
+      },
+      {
+        "step": 2,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10706384560,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10706384560,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033256960,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10706384560,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23
+      },
+      {
+        "step": 3,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 4231729152,
+        "a_sent": 4231729152,
+        "a_calls": 42,
+        "a_fallback": 0,
+        "returned": 4231729152,
+        "unpacked": 42,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11168576000,
+        "rows": 16399,
+        "gpu": 42,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 4231729152,
+        "allocated": 10737418240,
+        "reloads": 42,
+        "packed": 0,
+        "skipped": 42
+      },
+      {
+        "step": 4,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 4231471104,
+        "a_sent": 4231471104,
+        "a_calls": 42,
+        "a_fallback": 0,
+        "returned": 4231471104,
+        "unpacked": 42,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11185019904,
+        "rows": 16398,
+        "gpu": 42,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 4231471104,
+        "allocated": 10737418240,
+        "reloads": 42,
+        "packed": 0,
+        "skipped": 42
+      }
+    ]
+  },
+  "cache_rerun": {
+    "caches": 4,
+    "steps": [
+      {
+        "step": 1,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10721543974,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10721543974,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 12096248320,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10721543974,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      {
+        "step": 2,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10706384560,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10706384560,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033256960,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10706384560,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      {
+        "step": 3,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 4231729152,
+        "a_sent": 4231729152,
+        "a_calls": 42,
+        "a_fallback": 0,
+        "returned": 4231729152,
+        "unpacked": 42,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11168576000,
+        "rows": 16399,
+        "gpu": 42,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 4231729152,
+        "allocated": 10737418240,
+        "reloads": 42,
+        "packed": 0,
+        "skipped": 42,
+        "chunks": 42,
+        "compressed_chunks": 0
+      },
+      {
+        "step": 4,
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 4231471104,
+        "a_sent": 4231471104,
+        "a_calls": 42,
+        "a_fallback": 0,
+        "returned": 4231471104,
+        "unpacked": 42,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11185019904,
+        "rows": 16398,
+        "gpu": 42,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 4231471104,
+        "allocated": 10737418240,
+        "reloads": 42,
+        "packed": 0,
+        "skipped": 42,
+        "chunks": 42,
+        "compressed_chunks": 0
+      }
+    ],
+    "saved": {
+      "names_and_bytes": 756,
+      "sha256": "c894b9c84ac329d3131715af17d7e737024370f9f9b7e40a0f8f30f445067e28"
+    }
+  }
+}

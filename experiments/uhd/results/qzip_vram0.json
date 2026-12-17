@@ -1,0 +1,392 @@
+{
+  "mode": "boost",
+  "reference_host": false,
+  "dataset": "uhd_tiled",
+  "tile": "1280",
+  "overlap": "192",
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "warmup": 1,
+  "steps": [
+    {
+      "step": 1,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 27.844145213952288,
+      "output": {
+        "n": 2,
+        "sha256": "b3b21b5bb872706d67361c57eb57791c2c24e2882e48b64ea16df6e8e2f5e4b5"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "ba93a3703235dfde764579bf8efc90c2af4b17ea06b2ff9294be669a872149f8"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "f23f6e8c8f1cad512166662b27e79a5ff3737464636109026a040fab41cd2fc2"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "3ded0b8395e247044817dc99526c5aef40ce5ff25db29b49b9567a8dd83bb1fb"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "35d09e2d8abc43ff220c395dae0f1e28aba5e2e57b52563919dd58a74a097353"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 10725049517,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10725049517,
+        "unpacked": 63,
+        "qkv_mode": "vram",
+        "qkv_gpu": 6,
+        "qkv_host": 0,
+        "qkv_gpu_bytes": 918791977,
+        "qkv_host_bytes": 0,
+        "x_local": 21,
+        "x_local_bytes": 3205164870,
+        "qkv_raw_fallback": 0,
+        "x_fallback": 0,
+        "x_hits": 21,
+        "qkv_items": [
+          [
+            25,
+            "q",
+            "gpu",
+            145674321
+          ],
+          [
+            28,
+            "q",
+            "gpu",
+            145505680
+          ],
+          [
+            32,
+            "q",
+            "gpu",
+            145875532
+          ],
+          [
+            35,
+            "q",
+            "gpu",
+            146430318
+          ],
+          [
+            38,
+            "q",
+            "gpu",
+            147282046
+          ],
+          [
+            41,
+            "q",
+            "gpu",
+            188024080
+          ]
+        ],
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 1194909696,
+        "proj_hits": 6,
+        "q": 6,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 12096291840,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10725049517,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      "peak_MiB": 11708.53662109375
+    },
+    {
+      "step": 2,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 26.03846873808652,
+      "output": {
+        "n": 2,
+        "sha256": "01ff41821eef956c3d548ca09cc243121aa5aecab8a2855bbd443f2227c5a903"
+      },
+      "lr": 0.0001,
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 10707765654,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10707765654,
+        "unpacked": 63,
+        "qkv_mode": "vram",
+        "qkv_gpu": 6,
+        "qkv_host": 0,
+        "qkv_gpu_bytes": 916686953,
+        "qkv_host_bytes": 0,
+        "x_local": 21,
+        "x_local_bytes": 3224394523,
+        "qkv_raw_fallback": 0,
+        "x_fallback": 0,
+        "x_hits": 21,
+        "qkv_items": [
+          [
+            25,
+            "q",
+            "gpu",
+            145851957
+          ],
+          [
+            29,
+            "q",
+            "gpu",
+            145659288
+          ],
+          [
+            32,
+            "q",
+            "gpu",
+            145902117
+          ],
+          [
+            35,
+            "q",
+            "gpu",
+            146159806
+          ],
+          [
+            38,
+            "q",
+            "gpu",
+            147919496
+          ],
+          [
+            41,
+            "q",
+            "gpu",
+            185194289
+          ]
+        ],
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 1194909696,
+        "proj_hits": 6,
+        "q": 6,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033329152,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10707765654,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      "peak_MiB": 12293.60107421875
+    },
+    {
+      "step": 3,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 27.857411443954334,
+      "output": {
+        "n": 2,
+        "sha256": "ce75d52e90a36b8d1987597f45c260c258878c2a58b9e3a584b28a5059549ef0"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "22ebf8c4fb96056a192a11c50ccf51df01cffef2efb3ff9ddcbd107e9fdc6ce3"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "b57f8b71c1bb409637096d35915b41f41d3e28a61233c3c0facb9155da21eb8e"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "e8181d1e201cd9fc54d91d60dc6a4642bfdee8fa91feabfd85d23e2da54764b4"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "6d86b7b7331736e35852a8bdde2276b0476952a8e496287530af50c02039a113"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10715459447,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10715459447,
+        "unpacked": 63,
+        "qkv_mode": "vram",
+        "qkv_gpu": 6,
+        "qkv_host": 0,
+        "qkv_gpu_bytes": 879829918,
+        "qkv_host_bytes": 0,
+        "x_local": 21,
+        "x_local_bytes": 3192555199,
+        "qkv_raw_fallback": 0,
+        "x_fallback": 0,
+        "x_hits": 21,
+        "qkv_items": [
+          [
+            25,
+            "q",
+            "gpu",
+            145679312
+          ],
+          [
+            28,
+            "q",
+            "gpu",
+            145475275
+          ],
+          [
+            32,
+            "q",
+            "gpu",
+            145841790
+          ],
+          [
+            35,
+            "q",
+            "gpu",
+            146331790
+          ],
+          [
+            37,
+            "q",
+            "gpu",
+            147360464
+          ],
+          [
+            40,
+            "q",
+            "gpu",
+            149141287
+          ]
+        ],
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 1194946560,
+        "proj_hits": 6,
+        "q": 6,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033285632,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10715459447,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      "peak_MiB": 12406.11767578125
+    }
+  ],
+  "rank": 32,
+  "alpha": 32.0,
+  "optimizer": "AdamW",
+  "swap": 40,
+  "deterministic": true,
+  "seed": 42,
+  "native_backward": false,
+  "original": {
+    "n": 504,
+    "sha256": "d5d2c57edeb9dcb573f55d51e70487fa864658f5804a94af9610c453ccfeef89"
+  },
+  "rng_initial": {
+    "n": 2,
+    "sha256": "286e130c98038dbf84de4990059e565f7c8231cec6f422eb3f5c9af79804a123"
+  },
+  "host_initial": "357b9df9081b3528fcba2dff6bc3bd5bdab596a5c012a66f1df27a74fe9c186c",
+  "py_initial_index": 294,
+  "np_initial_index": 624,
+  "first_batch_host": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+  "loop_seconds": 53.92755314614624,
+  "mean": 26.96377657307312,
+  "peak_MiB": 12406.11767578125,
+  "kernels": {
+    "probe_4096_native_ms": 16.077407836914062,
+    "probe_4096_portable_ms": 6.834687948226929,
+    "probe_4228_native_ms": 17.448960304260254,
+    "probe_4228_portable_ms": 7.227392196655273,
+    "dq_splits": 3,
+    "shared_optin": 101376,
+    "probe_seconds": 0.5001137980725616,
+    "norm_3072": 27,
+    "norm_skip": 24,
+    "checkpoint_pass": 3,
+    "modulation": 504,
+    "unit_calls": 1260,
+    "rotary": 504,
+    "checks_32414": 2,
+    "selected_32414": "wide",
+    "verified_32414": 2,
+    "flash_save": 126,
+    "gate_lora": 378,
+    "packed": 252,
+    "fused_norm": 3,
+    "split_bwd": 126,
+    "wide_bwd": 126,
+    "n_32414": 84,
+    "checks_32415": 2,
+    "selected_32415": "wide",
+    "verified_32415": 2,
+    "n_32415": 42
+  }
+}

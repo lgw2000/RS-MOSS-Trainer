@@ -1,0 +1,104 @@
+[
+  {
+    "arch": "sm120",
+    "triton_hash": "ff5e046f94653010bb2ca24f2401f8113df257053382b2807c17bdb506035379",
+    "cubin_sha256": "a9f4212cb6d218fa18eed187b479a6fce334d084ac1b8c7d80dfe8e851978e48",
+    "registers": 31,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  },
+  {
+    "arch": "sm120",
+    "triton_hash": "0bb615f09d1251c69ceb4edc8efe933c1262f9a5c545dde65e0884102bb422ab",
+    "cubin_sha256": "adb3f8133e2afcae5fa848e7378e88e605c2eceabb572790b8533565345ec1e6",
+    "registers": 33,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  },
+  {
+    "arch": "sm120",
+    "triton_hash": "4fb855d9c0774335e9450d320308be66aabeba1b0ed8f350a5888173fe180c53",
+    "cubin_sha256": "adb3f8133e2afcae5fa848e7378e88e605c2eceabb572790b8533565345ec1e6",
+    "registers": 33,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  },
+  {
+    "arch": "sm89",
+    "triton_hash": "7b223b1baf047e945f63527a848e14efdb93c2420e88430415098e468bbc42b2",
+    "cubin_sha256": "59d32989c2ffb1b0955ecd59f883bddb01354587c93624c3e10dd66aebbb2d4e",
+    "registers": 34,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  },
+  {
+    "arch": "sm89",
+    "triton_hash": "b9f0c92add7d30ec004ce5b8d2e7ec3deecd739a4ea81ea72097e3ef14cfd6a0",
+    "cubin_sha256": "521ce46e837dd0bfee645ecdeb56dc30201aaa0ea681b615f768d0eacafb21a0",
+    "registers": 31,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  },
+  {
+    "arch": "sm89",
+    "triton_hash": "ce24757041fc5b625db1258d9ced7aa07c921fe513f1f34eded7a00e63c81aa5",
+    "cubin_sha256": "59d32989c2ffb1b0955ecd59f883bddb01354587c93624c3e10dd66aebbb2d4e",
+    "registers": 34,
+    "global_store_instructions": [
+      "STG.E.64",
+      "STG.E",
+      "STG.E.64"
+    ],
+    "destinations": [
+      "tl.store(X + idx, x)",
+      "tl.store(Inv + row, inv)",
+      "tl.store(Y + idx, out)"
+    ],
+    "local_bytes": 0
+  }
+]

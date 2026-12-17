@@ -1,0 +1,2 @@
+moss.patch -whitespace -text
+report/measurements.csv -text whitespace=cr-at-eol

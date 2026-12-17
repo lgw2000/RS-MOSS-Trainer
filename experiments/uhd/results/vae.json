@@ -1,0 +1,66 @@
+[
+  {
+    "size": "square",
+    "scene": "Altai",
+    "shape": [
+      32,
+      256,
+      256
+    ],
+    "full": "20a22e8145ba79a0139d53dcc24232258c47d119d74fb0050c08d458f4a7bfea",
+    "tiled": "e8315cc424a129527a2569d8c2ff1d3139adea86308aaa8b91125f318bfd8933",
+    "te": "0b76e6b67504d9b1aa4ec5918078a6c9829cd718ac41b6fc7f1a5e144d96d85c",
+    "mae": 0.17245748447091208,
+    "rmse": 0.23084771247352975,
+    "equal": false,
+    "cosine": 0.9868735557592362
+  },
+  {
+    "size": "square",
+    "scene": "Coast",
+    "shape": [
+      32,
+      256,
+      256
+    ],
+    "full": "fb3fc359622b0d664270e772aebe87ca826b8feaba0b09fa7de56aef00fffde3",
+    "tiled": "3b5e5cfd6c49b33665518eb9fcf61b07a62d4643953b369f373c00da1628b4f6",
+    "te": "944c67bacca38dc02f88f5bf43e301438856a4d28fe2ab5f365883ca730bce4c",
+    "mae": 0.19814282472094932,
+    "rmse": 0.262682856627168,
+    "equal": false,
+    "cosine": 0.9827052783581773
+  },
+  {
+    "size": "uhd",
+    "scene": "Altai",
+    "shape": [
+      32,
+      270,
+      480
+    ],
+    "full": "f98c64f628fcb47955d72dec982666669c675ad8ea8bae5805afa8404cd7b16b",
+    "tiled": "3cd54fe34459f0ccf9fefd0b1619bc90e29b7e706d2876c6aa0c6f733c5ea7d6",
+    "te": "0b76e6b67504d9b1aa4ec5918078a6c9829cd718ac41b6fc7f1a5e144d96d85c",
+    "mae": 0.2257197708964903,
+    "rmse": 0.3028763984913762,
+    "equal": false,
+    "cosine": 0.9770205947374727
+  },
+  {
+    "size": "uhd",
+    "scene": "Coast",
+    "shape": [
+      32,
+      270,
+      480
+    ],
+    "full": "9e001243242831933c247311a1c14eb698bc898caa0ecc8930edc9a405399368",
+    "tiled": "c5ad81ebeadb5749b2ebcae4c08abf3a337d7c5651d5b75684362145d8dc8fa8",
+    "te": "944c67bacca38dc02f88f5bf43e301438856a4d28fe2ab5f365883ca730bce4c",
+    "mae": 0.2676552446213775,
+    "rmse": 0.3584079325648821,
+    "equal": false,
+    "cosine": 0.9680516826772346
+  }
+]

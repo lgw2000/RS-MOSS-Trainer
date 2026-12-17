@@ -1,0 +1,141 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "initial_host": "e36b9abf8e1afc3ea4f6d9075379771c3baabb13b5d89b536e8142515995f746",
+  "first_batch_host": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+  "steps": 3,
+  "warmup": 1,
+  "cases": {
+    "norm": {
+      "run": "low7_norm0",
+      "mean_s": 73.03949499800001,
+      "updates_s": [
+        72.38520031400549,
+        72.22611521899671,
+        73.82453784200334
+      ],
+      "peak_MiB": 6600.49658203125,
+      "reserved_MiB": 7168.0,
+      "speedup": 1.0,
+      "saved_pct": 0.0,
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "host_rng_equal_at_init": true,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    "native": {
+      "run": "low7_native0",
+      "mean_s": 62.76038720299766,
+      "updates_s": [
+        60.815878801004146,
+        62.12931472499622,
+        63.3667096509962
+      ],
+      "peak_MiB": 6575.89306640625,
+      "reserved_MiB": 6968.0,
+      "speedup": 1.1637833712171772,
+      "saved_pct": 14.073355511677367,
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    "full": {
+      "run": "low7_full0",
+      "mean_s": 33.42546400200081,
+      "updates_s": [
+        36.95197004099464,
+        31.832650329997705,
+        34.99701901699882
+      ],
+      "peak_MiB": 6575.93310546875,
+      "reserved_MiB": 6968.0,
+      "speedup": 2.185145283058089,
+      "saved_pct": 54.23645247969462,
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    "buf": {
+      "run": "low7_buf0",
+      "mean_s": 31.112047680500837,
+      "updates_s": [
+        34.92004810400249,
+        30.23739365200163,
+        31.959431284005404
+      ],
+      "peak_MiB": 6575.93310546875,
+      "reserved_MiB": 7030.0,
+      "speedup": 2.347627380494688,
+      "saved_pct": 57.40380231085558,
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    },
+    "packet": {
+      "run": "low7_packet0",
+      "mean_s": 31.247306524001033,
+      "updates_s": [
+        35.7656066250056,
+        30.36749780500395,
+        32.094666318000236
+      ],
+      "peak_MiB": 6575.93310546875,
+      "reserved_MiB": 7030.0,
+      "speedup": 2.3374653089506587,
+      "saved_pct": 57.21861641450745,
+      "final_tensors": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "host_rng_equal_at_init": false,
+      "matched_first_batch_host": true,
+      "loss_norm_pairs": 3,
+      "full_state_steps": [
+        1,
+        3
+      ]
+    }
+  },
+  "situ": {
+    "situ_reuse": 252,
+    "situ_direct_forward": 252,
+    "situ_input_bytes": 267662524416,
+    "situ_packet_bytes": 196291347550,
+    "situ_storage_bytes": 217475801088,
+    "situ_direct_backward": 126,
+    "packet_reduction_pct": 26.66461321835073,
+    "storage_reduction_pct": 18.75
+  },
+  "wide_backward_saved_s": 29.334923200996855,
+  "situ_added_s": 0.13525884350019624
+}

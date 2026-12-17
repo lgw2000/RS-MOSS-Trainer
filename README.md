@@ -6,7 +6,15 @@ MOSS-Image Base용 LoRA 학습기입니다. [sd-scripts 순정](https://github.c
 
 ![순전파 중간값을 보관해 역전파에서 재사용하는 과정](docs/replay.png)
 
-## MOSS LoRA 학습 실측
+## 4K LoRA 실험판
+
+[코드와 성능표](experiments/uhd) · [실행 방법](experiments/uhd/RUN.md) · [보고서 PDF](experiments/uhd/report/MOSS-4K-LoRA.pdf) · [알고리즘](experiments/uhd/report/MOSS-4K-algorithm.png) · [실측 CSV](experiments/uhd/report/measurements.csv)
+
+RTX 4070 Ti SUPER 16GB에서 3840×2160 LoRA를 시험했습니다. 순정은 PyTorch 할당 상한 13,600 MiB에서 첫 스텝 중 메모리가 부족했습니다. 실험판은 상한 6,144 MiB에서도 6스텝을 마치고 저장했습니다. 이때 카드 전체 사용량의 관측 피크는 6,566 MiB였습니다.
+
+실험판은 별도 디렉터리 안에서 빌드하고 실행합니다. 아래 기본 학습기의 설치와 동작은 그대로입니다.
+
+## 기본 학습기 · MOSS LoRA 학습 실측
 
 | GPU | 순정 sd-scripts v0.12.2 → RS 실험판 (초/스텝) | 시간 단축 | 처리량 | 최대 할당 VRAM (MiB) |
 |---|---:|---:|---:|---:|

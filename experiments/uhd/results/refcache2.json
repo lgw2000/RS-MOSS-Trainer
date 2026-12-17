@@ -1,0 +1,121 @@
+{
+  "mode": "stock",
+  "reference_host": false,
+  "dataset": "square_tiled",
+  "tile": "1280",
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "warmup": 1,
+  "steps": [
+    {
+      "step": 1,
+      "shape": [
+        256,
+        256
+      ],
+      "seconds": 22.521370597882196,
+      "output": {
+        "n": 2,
+        "sha256": "7690372ddd0195c33a8e82662b9f1864fca3c225f5419315a0cb198c12249561"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "e49b24b3d896c050875cb63326213b1657834bef3137792a0840765fdb716d4d"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "532dabed4eb8368e4f2470f04dd67ccc6e793a08f52bd5b235869dcfbed051c1"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "dcde85219a4ca5b56c7dd29bea2de557163739cebb95adf1c7d5c676b87e45e6"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "8a0edd3299ae921792a03b6360122c94547f87e4cd7f29d00ae3a56ca12b9152"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "peak_MiB": 12163.27197265625
+    },
+    {
+      "step": 2,
+      "shape": [
+        256,
+        256
+      ],
+      "seconds": 22.421766782877967,
+      "output": {
+        "n": 2,
+        "sha256": "2d8e415ce89508950cfeb0924516f822f4b0d00d64db8955cb60716306aec545"
+      },
+      "lr": 0.0001,
+      "peak_MiB": 12730.27197265625
+    },
+    {
+      "step": 3,
+      "shape": [
+        256,
+        256
+      ],
+      "seconds": 22.454953056992963,
+      "output": {
+        "n": 2,
+        "sha256": "c511c3d70e70b060062199d4a28a0fa188ccab75d789acff0204a8caa5fe0680"
+      },
+      "lr": 0.0001,
+      "peak_MiB": 12730.8310546875
+    },
+    {
+      "step": 4,
+      "shape": [
+        256,
+        256
+      ],
+      "seconds": 22.465127089992166,
+      "output": {
+        "n": 2,
+        "sha256": "5b0e37fc71d2b1d1560d8083456feede58d19ff7fff7a20cdfcd865a879bfdb9"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "d6e2c10b23216b80bec313aeb08539195acf352ffadb547e70260dbf00661a2a"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "35718f11308f02037ce1d9691b0290437739f29beeb06a1dccde8f0c1c917bb7"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "92b812454497f83e68b5f8804ceed2c11654868209a0acc90f684d38e441cb7f"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "888dbc957674613e4628442c3a5a22253d4c8da090229a3df9e3aa3e284240f0"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "peak_MiB": 12730.8310546875
+    }
+  ],
+  "rank": 32,
+  "alpha": 32.0,
+  "optimizer": "AdamW",
+  "swap": 32,
+  "deterministic": true,
+  "seed": 42,
+  "native_backward": false,
+  "original": {
+    "n": 504,
+    "sha256": "d5d2c57edeb9dcb573f55d51e70487fa864658f5804a94af9610c453ccfeef89"
+  },
+  "rng_initial": {
+    "n": 2,
+    "sha256": "286e130c98038dbf84de4990059e565f7c8231cec6f422eb3f5c9af79804a123"
+  },
+  "host_initial": "e36b9abf8e1afc3ea4f6d9075379771c3baabb13b5d89b536e8142515995f746",
+  "loop_seconds": 67.40879930485971,
+  "mean": 22.46959976828657,
+  "peak_MiB": 12730.8310546875
+}

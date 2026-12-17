@@ -1,0 +1,331 @@
+{
+  "mode": "boost",
+  "reference_host": false,
+  "dataset": "uhd_tiled",
+  "tile": "1280",
+  "overlap": "192",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "warmup": 1,
+  "steps": [
+    {
+      "step": 1,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 73.69716240999992,
+      "output": {
+        "n": 2,
+        "sha256": "97935f03f778078a7f9e40b7fcf5e6413d29d30bc1ac38f894a9802dd1e3560a"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "169af162a39945c6d25a8e0a172a26369706b804f0895866d69f589e030c8190"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "9912005f9ed73c94dfa1febd816ff32b2622f51ce16f15cd290dc1c0bdf15bfa"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "1d52c5b262a516210c8e814ed2807a922cd4e2e0f05ea003f774feefb4b31a76"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "6aa0b16d1df2a4498e745c27f8975a85eeaee5aec5ac4456c7ff99c35c2ea581"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "r",
+        "packet_format": "tile128",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 12546551808,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 12546551808,
+        "unpacked": 63,
+        "packed_add": 0,
+        "v_replay": 0,
+        "pipeline": false,
+        "swaps": 0,
+        "rotary_pack": false,
+        "rotary_calls": 0,
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 0,
+        "proj_hits": 0,
+        "q": 0,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 12096291840,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 34359738368,
+        "used": 12546551808,
+        "allocated": 12616466432,
+        "reloads": 63,
+        "packed": 0,
+        "skipped": 63,
+        "chunks": 63,
+        "compressed_chunks": 0,
+        "payloads": {
+          "x": {
+            "items": 21,
+            "raw": 4182183936,
+            "stored": 4182183936,
+            "compressed": 0
+          },
+          "attention": {
+            "items": 42,
+            "raw": 8364367872,
+            "stored": 8364367872,
+            "compressed": 0
+          },
+          "weights": {
+            "items": 76,
+            "raw": 17213423616,
+            "stored": 17213423616,
+            "compressed": 0
+          }
+        }
+      },
+      "peak_MiB": 11514.23876953125
+    },
+    {
+      "step": 2,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 70.10725912600014,
+      "output": {
+        "n": 2,
+        "sha256": "fd437c36aa3726a1c347a458f170cf717d56218a46fad3ea4dbb7397b7671255"
+      },
+      "lr": 0.0001,
+      "transfer": {
+        "route": "r",
+        "packet_format": "tile128",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 12546551808,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 12546551808,
+        "unpacked": 63,
+        "packed_add": 0,
+        "v_replay": 0,
+        "pipeline": false,
+        "swaps": 0,
+        "rotary_pack": false,
+        "rotary_calls": 0,
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 0,
+        "proj_hits": 0,
+        "q": 0,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11434744320,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 34359738368,
+        "used": 12546551808,
+        "allocated": 12616466432,
+        "reloads": 63,
+        "packed": 0,
+        "skipped": 63,
+        "chunks": 63,
+        "compressed_chunks": 0,
+        "payloads": {
+          "x": {
+            "items": 21,
+            "raw": 4182183936,
+            "stored": 4182183936,
+            "compressed": 0
+          },
+          "attention": {
+            "items": 42,
+            "raw": 8364367872,
+            "stored": 8364367872,
+            "compressed": 0
+          },
+          "weights": {
+            "items": 76,
+            "raw": 17213423616,
+            "stored": 17213423616,
+            "compressed": 0
+          }
+        }
+      },
+      "peak_MiB": 12081.23876953125
+    },
+    {
+      "step": 3,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 72.84537026400017,
+      "output": {
+        "n": 2,
+        "sha256": "10502931f0787a1317eab234fe6bc0025710c6e1d636b2d2a58338ee3a18fe98"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "af78980aec9254b0307135b5433d9cd7f980db7b99faf3a9100c56aba97e1031"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "3ddf468c9b82d98bf3e22d83a8e0c656098c98a48ed7580b3b438224b866d30f"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "0963b7eed7d1a10268ccdcfbbe9748bd2f67160e507b4a116efb1add6c2546e8"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "5128c9d01df59631ce2cf49319ed015d65b0b69e75d458fcadd4c1701685ebdc"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "r",
+        "packet_format": "tile128",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 12546938880,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 12546938880,
+        "unpacked": 63,
+        "packed_add": 0,
+        "v_replay": 0,
+        "pipeline": false,
+        "swaps": 0,
+        "rotary_pack": false,
+        "rotary_calls": 0,
+        "proj": "off",
+        "reuse": true,
+        "extra": 0,
+        "proj_bytes": 0,
+        "proj_hits": 0,
+        "q": 0,
+        "k": 0,
+        "v": 0,
+        "ffn_up_gate": 0,
+        "codec": false,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11434700800,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 34359738368,
+        "used": 12546938880,
+        "allocated": 12616466432,
+        "reloads": 63,
+        "packed": 0,
+        "skipped": 63,
+        "chunks": 63,
+        "compressed_chunks": 0,
+        "payloads": {
+          "x": {
+            "items": 21,
+            "raw": 4182312960,
+            "stored": 4182312960,
+            "compressed": 0
+          },
+          "attention": {
+            "items": 42,
+            "raw": 8364625920,
+            "stored": 8364625920,
+            "compressed": 0
+          },
+          "weights": {
+            "items": 76,
+            "raw": 17213423616,
+            "stored": 17213423616,
+            "compressed": 0
+          }
+        }
+      },
+      "peak_MiB": 12081.5673828125
+    }
+  ],
+  "rank": 32,
+  "alpha": 32.0,
+  "optimizer": "AdamW",
+  "swap": 40,
+  "deterministic": true,
+  "seed": 42,
+  "native_backward": false,
+  "original": {
+    "n": 504,
+    "sha256": "d5d2c57edeb9dcb573f55d51e70487fa864658f5804a94af9610c453ccfeef89"
+  },
+  "rng_initial": {
+    "n": 2,
+    "sha256": "286e130c98038dbf84de4990059e565f7c8231cec6f422eb3f5c9af79804a123"
+  },
+  "host_initial": "357b9df9081b3528fcba2dff6bc3bd5bdab596a5c012a66f1df27a74fe9c186c",
+  "py_initial_index": 294,
+  "np_initial_index": 624,
+  "first_batch_host": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+  "loop_seconds": 142.9787152140002,
+  "mean": 71.4893576070001,
+  "peak_MiB": 12081.5673828125,
+  "kernels": {
+    "probe_4096_native_ms": 26.398112297058105,
+    "probe_4096_portable_ms": 17.925968170166016,
+    "probe_4228_native_ms": 28.614928245544434,
+    "probe_4228_portable_ms": 19.144432067871094,
+    "dq_splits": 2,
+    "shared_optin": 101376,
+    "probe_seconds": 0.8993364950001705,
+    "norm_3072": 27,
+    "norm_skip": 24,
+    "checkpoint_pass": 3,
+    "modulation": 504,
+    "unit_calls": 1260,
+    "rotary": 504,
+    "checks_32414": 2,
+    "selected_32414": "shared",
+    "verified_32414": 2,
+    "flash_save": 126,
+    "gate_lora": 378,
+    "packed": 252,
+    "fused_norm": 3,
+    "split_bwd": 126,
+    "shared_bwd": 126,
+    "inline_bwd": 126,
+    "stripe_11264": 126,
+    "n_32414": 84,
+    "checks_32415": 2,
+    "selected_32415": "shared",
+    "verified_32415": 2,
+    "n_32415": 42
+  }
+}

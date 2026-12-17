@@ -1,0 +1,214 @@
+{
+  "mode": "boost",
+  "reference_host": false,
+  "dataset": "uhd_tiled",
+  "tile": "1280",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.14.0+cu130",
+  "torch_cuda": "13.0",
+  "warmup": 1,
+  "steps": [
+    {
+      "step": 1,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 88.63100030086935,
+      "output": {
+        "n": 2,
+        "sha256": "97935f03f778078a7f9e40b7fcf5e6413d29d30bc1ac38f894a9802dd1e3560a"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "169af162a39945c6d25a8e0a172a26369706b804f0895866d69f589e030c8190"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "9912005f9ed73c94dfa1febd816ff32b2622f51ce16f15cd290dc1c0bdf15bfa"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "1d52c5b262a516210c8e814ed2807a922cd4e2e0f05ea003f774feefb4b31a76"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "6aa0b16d1df2a4498e745c27f8975a85eeaee5aec5ac4456c7ff99c35c2ea581"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 10699084990,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10699084990,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 12096291840,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10699084990,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 41,
+        "skipped": 22,
+        "chunks": 63,
+        "compressed_chunks": 41
+      },
+      "peak_MiB": 11897.05810546875
+    },
+    {
+      "step": 2,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 85.35344107705168,
+      "output": {
+        "n": 2,
+        "sha256": "fd437c36aa3726a1c347a458f170cf717d56218a46fad3ea4dbb7397b7671255"
+      },
+      "lr": 0.0001,
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546551808,
+        "a_sent": 10717105757,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10717105757,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033329152,
+        "rows": 32414,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10717105757,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      "peak_MiB": 12464.05810546875
+    },
+    {
+      "step": 3,
+      "shape": [
+        270,
+        480
+      ],
+      "seconds": 89.63684966415167,
+      "output": {
+        "n": 2,
+        "sha256": "10502931f0787a1317eab234fe6bc0025710c6e1d636b2d2a58338ee3a18fe98"
+      },
+      "lr": 0.0001,
+      "weights": {
+        "n": 504,
+        "sha256": "af78980aec9254b0307135b5433d9cd7f980db7b99faf3a9100c56aba97e1031"
+      },
+      "gradients": {
+        "n": 504,
+        "sha256": "3ddf468c9b82d98bf3e22d83a8e0c656098c98a48ed7580b3b438224b866d30f"
+      },
+      "adam": {
+        "n": 1512,
+        "sha256": "0963b7eed7d1a10268ccdcfbbe9748bd2f67160e507b4a116efb1add6c2546e8"
+      },
+      "rng": {
+        "n": 2,
+        "sha256": "5128c9d01df59631ce2cf49319ed015d65b0b69e75d458fcadd4c1701685ebdc"
+      },
+      "host_rng": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+      "transfer": {
+        "route": "auto",
+        "w_raw": 17213423616,
+        "w_sent": 17213423616,
+        "w_calls": 76,
+        "a_raw": 12546938880,
+        "a_sent": 10706950398,
+        "a_calls": 63,
+        "a_fallback": 0,
+        "returned": 10706950398,
+        "unpacked": 63,
+        "codec": true,
+        "workspace": 22,
+        "limit": 14260633600,
+        "free": 11033285632,
+        "rows": 32415,
+        "gpu": 21,
+        "flash": 42,
+        "host_budget": 10737418240,
+        "used": 10706950398,
+        "allocated": 10737418240,
+        "reloads": 63,
+        "packed": 40,
+        "skipped": 23,
+        "chunks": 63,
+        "compressed_chunks": 40
+      },
+      "peak_MiB": 12464.3984375
+    }
+  ],
+  "rank": 32,
+  "alpha": 32.0,
+  "optimizer": "AdamW",
+  "swap": 40,
+  "deterministic": true,
+  "seed": 42,
+  "native_backward": false,
+  "original": {
+    "n": 504,
+    "sha256": "d5d2c57edeb9dcb573f55d51e70487fa864658f5804a94af9610c453ccfeef89"
+  },
+  "rng_initial": {
+    "n": 2,
+    "sha256": "286e130c98038dbf84de4990059e565f7c8231cec6f422eb3f5c9af79804a123"
+  },
+  "host_initial": "357b9df9081b3528fcba2dff6bc3bd5bdab596a5c012a66f1df27a74fe9c186c",
+  "py_initial_index": 294,
+  "np_initial_index": 624,
+  "first_batch_host": "646beceb7a32bf94728b48c14a63125893dbfba5753f577fa6a076391f11e966",
+  "loop_seconds": 175.0257510431111,
+  "mean": 87.51287552155554,
+  "peak_MiB": 12464.3984375,
+  "kernels": {
+    "probe_4096_native_ms": 27.219056129455566,
+    "probe_4096_portable_ms": 18.146096229553223,
+    "probe_4228_native_ms": 29.668752670288086,
+    "probe_4228_portable_ms": 19.553296089172363,
+    "dq_splits": 2,
+    "shared_optin": 101376,
+    "probe_seconds": 0.9317113889846951,
+    "norm_3072": 27,
+    "norm_skip": 24,
+    "modulation": 504,
+    "unit_calls": 1260,
+    "rotary": 504,
+    "verified_32414": 2,
+    "flash_save": 126,
+    "gate_lora": 378,
+    "packed": 252,
+    "fused_norm": 3,
+    "split_bwd": 126,
+    "n_32414": 84,
+    "verified_32415": 2,
+    "n_32415": 42
+  }
+}

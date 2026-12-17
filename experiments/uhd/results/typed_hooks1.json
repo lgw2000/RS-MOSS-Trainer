@@ -1,0 +1,239 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "runs": [
+    {
+      "dtype": "torch.bfloat16",
+      "host": false,
+      "budget": 8388608,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 289450
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 1054728,
+          "packet_bytes": 765909
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 289513
+        }
+      ]
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "host": true,
+      "budget": 8388608,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 289450
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 1054728,
+          "packet_bytes": 765909
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 289513
+        }
+      ]
+    },
+    {
+      "dtype": "torch.bfloat16",
+      "host": true,
+      "budget": 131072,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 66048,
+          "packet_bytes": 48265
+        },
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 131584,
+          "packet_bytes": 96133
+        },
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 66048,
+          "packet_bytes": 48287
+        }
+      ]
+    },
+    {
+      "dtype": "torch.float16",
+      "host": false,
+      "budget": 8388608,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 363930
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 1054728,
+          "packet_bytes": 963650
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 364036
+        }
+      ]
+    },
+    {
+      "dtype": "torch.float16",
+      "host": true,
+      "budget": 8388608,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 363930
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 1054728,
+          "packet_bytes": 963650
+        },
+        {
+          "calls": 13,
+          "packed": 5,
+          "skipped": 8,
+          "over_budget": 0,
+          "incompressible": 0,
+          "restored": 5,
+          "original_bytes": 397320,
+          "packet_bytes": 364036
+        }
+      ]
+    },
+    {
+      "dtype": "torch.float16",
+      "host": true,
+      "budget": 131072,
+      "exact": true,
+      "checks": 57,
+      "steps": [
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 66048,
+          "packet_bytes": 60655
+        },
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 131584,
+          "packet_bytes": 120809
+        },
+        {
+          "calls": 13,
+          "packed": 2,
+          "skipped": 8,
+          "over_budget": 3,
+          "incompressible": 0,
+          "restored": 2,
+          "original_bytes": 66048,
+          "packet_bytes": 60675
+        }
+      ]
+    }
+  ]
+}

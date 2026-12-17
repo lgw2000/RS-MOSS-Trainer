@@ -1,0 +1,23 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "runs": [
+    {
+      "rows": 1024,
+      "swaps": 12,
+      "raw": 2,
+      "exact": true
+    },
+    {
+      "rows": 4097,
+      "swaps": 12,
+      "raw": 2,
+      "exact": true
+    },
+    {
+      "rows": 2047,
+      "swaps": 12,
+      "raw": 2,
+      "exact": true
+    }
+  ]
+}

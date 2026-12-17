@@ -1,0 +1,21 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "size": [
+    3840,
+    2160
+  ],
+  "runs": [
+    {
+      "name": "Altai",
+      "seconds": 3.5965974328573793,
+      "peak_MiB": 12567.09814453125,
+      "hash": "766afdc6c0476bb10dd66036b4c31a51afa32331bc9eb459ab726e378b9eed0b"
+    },
+    {
+      "name": "Coast",
+      "seconds": 3.3869676489848644,
+      "peak_MiB": 12567.09814453125,
+      "hash": "681111cd9d2f301c86b4cb7f7d302619ff3b92075800f1f5bfdf08d67b5d7d68"
+    }
+  ]
+}

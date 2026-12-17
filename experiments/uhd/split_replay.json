@@ -1,0 +1,252 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "resolution": [
+    3840,
+    2160
+  ],
+  "seed": 42,
+  "torch": "2.14.0+cu130",
+  "boost": true,
+  "weight_compression": false,
+  "cached_tile_overlap_px": [
+    1280,
+    192
+  ],
+  "device_sample_period_ms": 250,
+  "epochs": [
+    {
+      "label": "epoch_ref13_r0",
+      "status": "saved",
+      "route": "r",
+      "limit_MiB": 13600,
+      "host_budget_GiB": 13,
+      "steps": 6,
+      "split_requested": false,
+      "flash_kept": [
+        28,
+        28,
+        28,
+        28,
+        28,
+        28
+      ],
+      "split_blocks": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "torch_allocated_peak_MiB": 8624.1552734375,
+      "torch_reserved_peak_MiB": 9270.0,
+      "nvidia_smi_device_sampled_peak_MiB": 9692,
+      "device_samples": 752,
+      "activation_payload_peak_GiB": 12.98360824584961,
+      "activation_raw_peak_GiB": 12.98360824584961,
+      "activation_pool_peak_GiB": 13.0,
+      "process_rss_high_water_GiB": 25.71772003173828,
+      "trainer_metadata_seconds": 181.9489345550537
+    },
+    {
+      "label": "epoch7_joint_r0",
+      "route": "r",
+      "split_requested": false,
+      "limit_MiB": 7168,
+      "host_budget_GiB": 13,
+      "updates": 0,
+      "status": "CUDA OOM during FFN replay",
+      "allocation_requested_MiB": 1014.0
+    },
+    {
+      "label": "epoch7_joint_a0",
+      "route": "a",
+      "split_requested": false,
+      "limit_MiB": 7168,
+      "host_budget_GiB": 13,
+      "updates": 0,
+      "status": "CUDA OOM during FFN replay",
+      "allocation_requested_MiB": 1014.0
+    },
+    {
+      "label": "epoch7_r0",
+      "route": "r",
+      "split_requested": true,
+      "limit_MiB": 7168,
+      "host_budget_GiB": 13,
+      "updates": 0,
+      "status": "CUDA OOM during FFN replay",
+      "allocation_requested_MiB": 1014.0
+    },
+    {
+      "label": "epoch7_a0",
+      "status": "saved",
+      "route": "a",
+      "limit_MiB": 7168,
+      "host_budget_GiB": 13,
+      "steps": 6,
+      "split_requested": true,
+      "flash_kept": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "split_blocks": [
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "torch_allocated_peak_MiB": 6575.93310546875,
+      "torch_reserved_peak_MiB": 6968.0,
+      "nvidia_smi_device_sampled_peak_MiB": 7390,
+      "device_samples": 867,
+      "activation_payload_peak_GiB": 12.821857512928545,
+      "activation_raw_peak_GiB": 16.69321060180664,
+      "activation_pool_peak_GiB": 13.0,
+      "process_rss_high_water_GiB": 25.933624267578125,
+      "trainer_metadata_seconds": 210.8576385974884,
+      "vs_reference": {
+        "names_and_bytes": 756,
+        "sha256": "6298ff700bac6115d13cb868cc600811b9646c6b2842cc65902d22a3e69976a3"
+      }
+    },
+    {
+      "label": "epoch7_ram16_r0",
+      "status": "saved",
+      "route": "r",
+      "limit_MiB": 7168,
+      "host_budget_GiB": 16,
+      "steps": 6,
+      "split_requested": true,
+      "flash_kept": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "split_blocks": [
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "torch_allocated_peak_MiB": 6543.9326171875,
+      "torch_reserved_peak_MiB": 7088.0,
+      "nvidia_smi_device_sampled_peak_MiB": 7516,
+      "device_samples": 882,
+      "activation_payload_peak_GiB": 15.951290130615234,
+      "activation_raw_peak_GiB": 15.951290130615234,
+      "activation_pool_peak_GiB": 16.0,
+      "process_rss_high_water_GiB": 28.720653533935547,
+      "trainer_metadata_seconds": 214.41812086105347,
+      "vs_reference": {
+        "names_and_bytes": 756,
+        "sha256": "6298ff700bac6115d13cb868cc600811b9646c6b2842cc65902d22a3e69976a3"
+      }
+    }
+  ],
+  "audits": [
+    {
+      "before": "traw0",
+      "after": "compact7_a0",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": -24.461675415455673,
+      "throughput": 0.8034601789361898,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "limit_MiB": 7168,
+      "host_budget_GiB": 13
+    },
+    {
+      "before": "traw0",
+      "after": "pool13_act0",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": -14.829524736177135,
+      "throughput": 0.8708561690014112,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "limit_MiB": 8192,
+      "host_budget_GiB": 13
+    },
+    {
+      "before": "traw0",
+      "after": "pool16_raw0",
+      "gpu": "NVIDIA GeForce RTX 4070 Ti SUPER",
+      "dataset": "uhd_tiled",
+      "swaps": 40,
+      "tile_and_overlap_px": [
+        1280,
+        192
+      ],
+      "host_reference": false,
+      "warmup": 1,
+      "measured": 2,
+      "saved_percent": -16.022077588949934,
+      "throughput": 0.8619049242876521,
+      "preloop_host_rng_equal": true,
+      "first_batch_host_rng_equal": true,
+      "initial_parameters_and_torch_rng_equal": true,
+      "loss_and_norm_matched": 3,
+      "states_matched": 2,
+      "final_parameters": {
+        "names_and_bytes": 504,
+        "sha256": "89cb2b6ba82b49001f9217999260546684238415912c4c15a6cd90f8ef368652"
+      },
+      "limit_MiB": 8192,
+      "host_budget_GiB": 16
+    }
+  ],
+  "incomplete_audit": {
+    "label": "pool13_raw0",
+    "route": "r",
+    "split_requested": true,
+    "limit_MiB": 8192,
+    "host_budget_GiB": 13,
+    "updates": 1,
+    "status": "CUDA OOM during FFN replay",
+    "allocation_requested_MiB": 1014.0,
+    "first_update_midpoints": 28
+  }
+}
