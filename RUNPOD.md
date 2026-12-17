@@ -46,7 +46,7 @@ bash runpod/setup.sh
 bash runpod/train.sh speed_check --audit 5
 
 # 2) 본 학습
-MOSS_EPOCHS=10 bash runpod/train.sh r512_v1 --save-every-n-steps 500
+MOSS_EPOCHS=1 bash runpod/train.sh r512_v1 --save-every-n-steps 5000
 ```
 
 폴더별 반복 횟수는 `MOSS_DATA="/workspace/data/bd2_out_2:2 /workspace/data/bd2_2ck"`처럼 지정합니다. 결과는 `/workspace/runs/<이름>/`, 로그는 `experiments/uhd/logs/<이름>.log`에 남습니다. 텍스트 캐시가 다 만들어진 뒤에는 `MOSS_CACHED=1`로 텍스트 인코더 로딩을 건너뛸 수 있습니다.
@@ -66,7 +66,7 @@ MOSS_EPOCHS=20 bash runpod/train.sh r512_v1b --resume /workspace/runs/r512_v1/mo
 | `MOSS_DATASET` | 없음 | 직접 만든 TOML을 쓸 때 |
 | `MOSS_RUNS` | `/workspace/runs` | 출력 폴더 |
 | `MOSS_GPU` | 0 | GPU 번호 |
-| `MOSS_RANK`, `MOSS_LR`, `MOSS_EPOCHS` | 512, 1e-4, 10 | 학습 기본값 |
+| `MOSS_RANK`, `MOSS_LR`, `MOSS_EPOCHS` | 512, 1e-4, 1 | 학습 기본값. 7만 장이면 1에포크가 7만 스텝 |
 
 ## 확인할 것
 

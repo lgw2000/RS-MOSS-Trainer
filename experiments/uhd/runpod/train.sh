@@ -57,5 +57,5 @@ python -Bu train.py --mode boost \
     --vae "$M/vae/flux2-vae.safetensors" \
     --tokenizer "${MOSS_TOKENIZER:-$M/tokenizer}" \
     --dataset "$toml" --output "$out" \
-    --rank "${MOSS_RANK:-512}" --lr "${MOSS_LR:-1e-4}" --epochs "${MOSS_EPOCHS:-10}" \
+    --rank "${MOSS_RANK:-512}" --lr "${MOSS_LR:-1e-4}" --epochs "${MOSS_EPOCHS:-1}" \
     "${extra[@]}" "$@" 2>&1 | tee "logs/$label.log"
