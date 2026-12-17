@@ -1,5 +1,7 @@
 # RS MOSS Trainer
 
+> 이 포크의 `runpod-4k-r512` 브랜치: RunPod 4K · rank 512 장시간 학습용 변경 → [RUNPOD.md](RUNPOD.md)
+
 MOSS-Image Base용 LoRA 학습기입니다. [sd-scripts 순정](https://github.com/kohya-ss/sd-scripts/tree/11d8cedd0c67b93a10f8b2d75f43554f6f12c794)과 RS 가속본을 별도 폴더에 설치해 같은 설정으로 비교할 수 있습니다.
 
 [설치와 실행](docs/guide.md) · [실측 조건과 검증 기록](benchmarks/README.md) · [라이선스](LICENSE) · [출처](NOTICE)

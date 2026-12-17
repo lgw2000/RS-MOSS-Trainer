@@ -3,6 +3,7 @@
 import argparse
 import json
 from contextlib import ExitStack
+import math
 import os
 from pathlib import Path
 import sys
@@ -31,12 +32,38 @@ def options(argv=None):
     p.add_argument("--save-state", action="store_true", help="Also save optimizer and RNG state each epoch")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--lr", type=float, default=1e-4)
+    # Fork additions. Defaults reproduce the original author's settings.
+    p.add_argument("--rank", type=positive, default=32, help="LoRA rank, 1-512 (author verified 32)")
+    p.add_argument("--alpha", type=float, help="LoRA alpha, defaults to --rank. Boost requires alpha == rank")
+    p.add_argument(
+        "--grad-accum",
+        type=positive,
+        default=1,
+        help="Gradient accumulation steps. The real batch size stays 1 (author used 1)",
+    )
+    p.add_argument(
+        "--save-every-n-steps",
+        type=positive,
+        help="Also save the LoRA every N updates. Optimizer state is still saved only at epoch ends",
+    )
     p.add_argument(
         "--audit",
         type=positive,
         help="Measure this many updates, then exit without saving a LoRA. Default warmup is at most two updates.",
     )
     a = p.parse_args(argv)
+    if a.alpha is None:
+        a.alpha = float(a.rank)
+    if a.rank > 512:
+        p.error("--rank must be between 1 and 512")
+    if not 0 < a.alpha < float("inf"):
+        p.error("--alpha must be finite and positive")
+    if a.mode == "boost" and a.alpha != a.rank:
+        p.error("Boost requires --alpha equal to --rank (LoRA scale 1)")
+    if a.ada_1k and (a.rank != 32 or a.alpha != 32 or a.grad_accum != 1):
+        p.error("--ada-1k supports only rank/alpha 32 without gradient accumulation")
+    if a.audit and (a.grad_accum != 1 or a.save_every_n_steps):
+        p.error("--audit measures single updates. Use --grad-accum 1 and no step saves")
     if a.ada_1k and (a.mode != "boost" or a.native_backward):
         p.error("--ada-1k requires --mode boost and custom backward")
     if a.audit_warmup is not None and (not a.audit or not 0 < a.audit_warmup < a.audit):
@@ -113,9 +140,9 @@ def command(a):
         "--network_module",
         "networks.lora_generic",
         "--network_dim",
-        "32",
+        str(a.rank),
         "--network_alpha",
-        "32",
+        format(a.alpha, "g"),
         "--network_train_unet_only",
         "--learning_rate",
         str(a.lr),
@@ -128,7 +155,7 @@ def command(a):
         "--vae_batch_size",
         "1",
         "--gradient_accumulation_steps",
-        "1",
+        str(a.grad_accum),
         "--max_data_loader_n_workers",
         "0",
         "--seed",
@@ -153,6 +180,8 @@ def command(a):
     ]
     if a.save_state:
         cmd += ["--save_state", "--save_state_on_train_end"]
+    if a.save_every_n_steps:
+        cmd += ["--save_every_n_steps", str(a.save_every_n_steps)]
     if a.resume:
         epoch, _ = resume_position(a.resume, a.epochs)
         cmd += ["--resume", str(a.resume), "--initial_epoch", str(epoch + 1)]
@@ -218,6 +247,10 @@ def main():
     for mod in [mt, library, train_network]:
         if not Path(mod.__file__).resolve().is_relative_to(tree):
             raise RuntimeError("Another sd-scripts checkout was imported")
+    if a.save_every_n_steps:
+        # Only epoch-end states can be resumed by this trainer. Skip mid-epoch
+        # optimizer states, which are large at high rank, and keep the LoRA saves.
+        train_network.checkpoint_io.save_and_remove_state_stepwise = lambda *args, **kwargs: None
     tile_suffix = None
     if os.getenv("MOSS_TILE"):
         from rs_moss.tiled import cache_suffix, install
@@ -246,6 +279,8 @@ def main():
     class Trainer(mt.MossImageNetworkTrainer):
         cycle = None
         offset_registered = False
+        # True after a micro-batch started and before its forward/backward cycle was checked.
+        pending = False
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -267,13 +302,18 @@ def main():
             super().on_step_start(
                 args, accelerator, network, text_encoders, unet, batch, weight_dtype, is_train
             )
+            if self.cycle is not None and self.pending:
+                # Gradient accumulation: the previous micro-batch has finished its
+                # single forward/backward pair. Check and reset before the next one.
+                self.cycle()
+                self.pending = False
             if resumed_steps and not self.offset_registered:
                 if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
                     raise ValueError("Expected matching optimizer schedule and saved step")
-                if (
-                    int(self._metadata["ss_num_batches_per_epoch"]) * (args.initial_epoch - 1)
-                    != resumed_steps
-                ):
+                updates_per_epoch = math.ceil(
+                    int(self._metadata["ss_num_batches_per_epoch"]) / args.gradient_accumulation_steps
+                )
+                if updates_per_epoch * (args.initial_epoch - 1) != resumed_steps:
                     raise ValueError("Batch count changed since epoch-end snapshot")
                 handle = accelerator.register_save_state_pre_hook(
                     lambda models, weights, output_dir: record_cumulative_step(resumed_steps, output_dir)
@@ -298,10 +338,15 @@ def main():
                     self.cycle = stack.enter_context(
                         activate(accelerator.unwrap_model(unet), split=not a.native_backward)
                     )
+            if self.cycle is not None:
+                self.pending = True
 
         def sample_images(self, accelerator, args, epoch, global_step, *rest, **kw):
-            if self.cycle and epoch is None:
+            # Called once per optimizer update. With accumulation the earlier
+            # micro-batches were already checked in on_step_start.
+            if self.cycle and epoch is None and self.pending:
                 self.cycle()
+                self.pending = False
                 if os.getenv("MOSS_STATS") == "1":
                     # Cumulative high-water marks in normal training, including setup.
                     # Host RSS also counts file-backed pages and pinned buffers.

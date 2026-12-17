@@ -102,8 +102,10 @@ def run(model, factory):
             owner = layer.forward.args[1].__self__
             if not (type(owner) is LoRAModule and owner.scale == owner.multiplier == 1
                     and owner.dropout is owner.module_dropout is owner.rank_dropout is None
-                    and owner.lora_down.out_features == 32):
-                raise ValueError("requires rank=alpha=32, multiplier=1, no dropout")
+                    and 1 <= owner.lora_down.out_features <= 512):
+                # Fork: the FFN tail returns the raw LoRA delta, so alpha must equal
+                # rank (scale 1). The rank itself only sizes ordinary LoRA matmuls.
+                raise ValueError("requires rank 1-512 with alpha == rank, multiplier=1, no dropout")
             adapter._override(stack, layer, split_tail)
             layer.forward.rs_epilogue = True
             adapter._override(stack, block, partial(cached, i, hits, store))
