@@ -29,6 +29,14 @@ def _aligned_native(t):
 def make_sdpa(hits,mode=3):
     if mode != 3:
         raise ValueError("unsupported kernel mode")
+    lazy=None
+    if any(key.startswith("MOSS_LAZY_") for key in os.environ):
+        from .lazy import attach,options
+        lazy=options(os.environ)
+    if lazy is not None:
+        # A request only. lazy_bwd counts the calls that really were lossy.
+        hits["lossy_requested"]=str(lazy)
+        print("LOSSY attention backward requested:",lazy,flush=True)
     kernel=select(hits)
     if kernel is None:
         def native(q,k,v,attn_mask=None,dropout_p=0.0):
@@ -72,6 +80,8 @@ def make_sdpa(hits,mode=3):
             from torch.utils._python_dispatch import _disable_current_modes
             with _disable_current_modes(),torch.autocast('cuda',enabled=False):
                 runner=qualify(kernel,n,variant,choices,hits)
+                if lazy is not None:
+                    runner=attach(kernel,runner,n,lazy,hits)
         except torch.cuda.OutOfMemoryError:
             # Replay must take the same path throughout this checkpoint pass.
             deferred[n]=(current,initial_free+128*2**20)

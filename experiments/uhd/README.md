@@ -39,6 +39,8 @@
 
 [4K에서 Q·K 압축 해제와 LoRA 덧셈·RMSNorm·RoPE를 한 번에 처리](QK_FUSION.md) · [교차 측정 자료](qk_fusion.json)
 
+[손실 있는 선택 옵션: 어텐션 역전파에서 일부 쿼리 블록 생략](LAZY.md) · GPU 미검증, 기본 꺼짐
+
 [4K에서 QKV·FFN 재사용과 어텐션 역전파를 분리한 비교](BACKWARD.md) · [검증 자료](backward.json)
 
 현재 실험판의 기본값은 역전파 자동 선택(`MOSS_BWD=auto`)과 QKV·FFN 추가 보관 끔(`MOSS_PROJ=off`, `MOSS_QKV=off`)이다. Q·K 복원 융합은 별도 실험 옵션이며 기본값은 `MOSS_FUSE_QK=0`이다. 아래 첫 실험의 역전파를 재현할 때는 `MOSS_BWD=base`로 고정한다.

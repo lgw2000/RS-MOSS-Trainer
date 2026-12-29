@@ -41,6 +41,20 @@ python compare.py runs/check-stock/audit.json runs/check-boost/audit.json
 
 일일 논문 목록 700편(2026-10-21~12-29)의 제목과 요약을 모두 보고 약 40편은 항목 전문을 읽었습니다. 이 환경에서는 arXiv가 차단되어 논문 원문을 읽지 못했고, 공개 저장소와 검색 발췌로 확인했습니다.
 
+### 어텐션 역전파 일부 생략 — `MOSS_LAZY_BUDGET`, `MOSS_LAZY_KEEP`
+
+LazyFlash (2610.31911)에서 착안했습니다. 순전파는 그대로 두고, 역전파에서 기울기가 작은 쿼리 블록을 확률적으로 건너뜁니다. 남긴 블록에는 확률의 역수를 곱해 편향을 없앱니다. **손실이 있고 GPU에서 실행한 적이 없어 지금은 실제 학습용으로 권하지 않습니다.** UHD 실험판에만 있습니다.
+
+```bash
+cd experiments/uhd && MOSS_LAZY_BUDGET=0.1 bash run.sh 0 uhd_tiled boost 40 lazy_budget
+```
+
+- 속도(추정): 4K에서 블록 절반을 남기면 스텝이 21~22% 짧아집니다. 1K에서는 이득이 거의 없습니다.
+- 품질(MOSS가 아닌 작은 모델, 배치 1): 절반을 남기면 최종 검증 손실이 평균 0.0039 높았습니다. 정확한 학습은 0.4784에서 0.3187로 내려갔습니다.
+- CPU에서 확인한 것: 남긴 블록의 계산은 기존 커널에 가중 기울기를 넣은 결과와 비트 단위로 같습니다. GPU에서도 새 길이마다 같은 대조를 하고, 실패하면 정확한 경로를 씁니다.
+
+동작, 기록 읽는 법, GPU 확인 순서는 [LAZY.md](../experiments/uhd/LAZY.md)에 있습니다.
+
 ### 짝지은 품질 평가 — `finetune/paired_eval.py`
 
 The Noise Floor of a Quantization Comparison (2611.15671)의 방법입니다. 손실 가속으로 학습한 LoRA가 실제로 나빠졌는지 판단합니다. 모든 후보를 같은 이미지, 노이즈, 시그마에서 BF16으로 평가하고 이미지 단위 부트스트랩으로 95% 구간을 냅니다.
