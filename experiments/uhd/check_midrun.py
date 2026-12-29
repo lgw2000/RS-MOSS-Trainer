@@ -1,0 +1,269 @@
+"""CPU check of --save-every-steps against the real sd-scripts training loop.
+
+Runs train.py's own Trainer with a toy network, real datasets, Accelerate and AdamW.
+A run resumed from the middle of an epoch must see the same images, captions, flips
+and noise as the uninterrupted run, and finish with identical weights.
+
+    python check_midrun.py [--runtime PATH_TO_SD_SCRIPTS]
+"""
+
+import argparse
+from contextlib import nullcontext
+import json
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+import torch
+
+import train
+
+HERE = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser()
+parser.add_argument("--runtime", type=Path, default=HERE / ".runtime/stock")
+OPTIONS, REST = parser.parse_known_args()
+IMAGES, REPEATS = 7, 2
+
+
+class Net(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(3))
+        self.shift = torch.nn.Parameter(torch.zeros(1))
+
+    def apply_to(self, *args):
+        pass
+
+    def prepare_optimizer_params(self, text_lr, unet_lr, lr):
+        return [dict(params=list(self.parameters()), lr=lr)]
+
+    def prepare_grad_etc(self, *args):
+        self.requires_grad_(True)
+
+    def on_epoch_start(self, *args):
+        self.train()
+
+    def enable_gradient_checkpointing(self):
+        pass
+
+    def get_trainable_params(self):
+        return self.parameters()
+
+    def save_weights(self, path, dtype, metadata):
+        from safetensors.torch import save_file
+
+        save_file({k: v.detach().clone() for k, v in self.state_dict().items()}, path, {"step": metadata["ss_steps"]})
+
+
+class Frozen(torch.nn.ParameterList):
+    device, dtype = torch.device("cpu"), torch.float32
+
+    def __init__(self):  # sd-scripts reads the third parameter
+        super().__init__(torch.zeros(1) for _ in range(3))
+
+    def enable_gradient_checkpointing(self):
+        pass
+
+
+def toy_trainer(log):
+    import library.strategy_base as base
+    import train_network
+
+    class Tokenize(base.TokenizeStrategy):
+        def tokenize(self, text):
+            return [torch.tensor([[sum(map(ord, text)) % 997, len(text)]])]
+
+    class Toy(train_network.NetworkTrainer):
+        def train(self, args):
+            # Read images each step, so flips and captions use the Python RNG.
+            args.cache_latents = args.cache_latents_to_disk = False
+            super().train(args)
+
+        def assert_extra_args(self, args, train_group, val_group):
+            pass
+
+        def load_target_model(self, args, dtype, accelerator):
+            return "toy", *(Frozen() for _ in range(3))
+
+        def get_tokenize_strategy(self, args):
+            return Tokenize()
+
+        def get_tokenizers(self, strategy):
+            return [None]
+
+        def get_latents_caching_strategy(self, args):
+            return None
+
+        def get_text_encoding_strategy(self, args):
+            return base.TextEncodingStrategy()
+
+        def sample_images(self, *args):
+            pass
+
+        def get_sai_model_spec(self, args):
+            return {}
+
+        def process_batch(self, batch, text_encoders, unet, network, *args, **kwargs):
+            image = batch["images"][0].float()
+            tokens = batch["input_ids_list"][0].float().flatten()
+            # The same kinds of draws as MOSS: device noise, then a CPU noise level.
+            noise = torch.randn_like(image)
+            level = torch.normal(0.0, 1.0, (1,)).sigmoid()
+            log.append((round(image.mean().item(), 6), round(image[..., :8].mean().item(), 6), tokens.tolist(),
+                        noise[0, 0, 0].item(), level.item()))
+            mixed = ((1 - level) * image + level * noise).mean((1, 2))
+            wanted = (noise - image).mean((1, 2)) + tokens.mean() / 997
+            return ((network(mixed) if callable(getattr(network, "forward", None)) else 0) - wanted).square().mean()
+
+    Net.forward = lambda self, x: x * self.weight + self.shift
+    return Toy
+
+
+class MidrunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.stack.name)
+        runtime = cls.root / "runtime"
+        runtime.mkdir()
+        (runtime / "stock").symlink_to(OPTIONS.runtime.resolve())
+        (runtime / "revision").write_text(train.COMMIT)
+        images = cls.root / "images"
+        images.mkdir()
+        rng = np.random.default_rng(0)
+        for i in range(IMAGES):
+            size = (64, 96) if i % 2 else (96, 64)
+            Image.fromarray(rng.integers(0, 256, (*size, 3), dtype=np.uint8)).save(images / f"{i}.png")
+            (images / f"{i}.txt").write_text(", ".join(f"tag{i}{j}" for j in range(5)))
+        cls.data = cls.root / "data.toml"
+        cls.data.write_text(f"""
+[general]
+caption_extension = ".txt"
+shuffle_caption = true
+flip_aug = true
+[[datasets]]
+resolution = 96
+enable_bucket = true
+bucket_reso_steps = 32
+min_bucket_reso = 32
+max_bucket_reso = 128
+[[datasets.subsets]]
+image_dir = "{images}"
+num_repeats = {REPEATS}
+caption_dropout_rate = 0.3
+""")
+        cls.model = cls.root / "model"
+        cls.model.write_text("")
+        cls.patches = [
+            patch.object(train, "RUNTIME", runtime),
+            patch.object(torch.cuda, "device_count", lambda: 1),
+            patch.object(torch.cuda, "is_bf16_supported", lambda: True),
+        ]
+        for p in cls.patches:
+            p.start()
+        sys.path.insert(0, str((runtime / "stock").resolve()))
+        import moss_image_train_network as mt
+
+        cls.log = []
+        cls.patches.append(patch.object(mt, "MossImageNetworkTrainer", toy_trainer(cls.log)))
+        cls.patches[-1].start()
+        module = types.ModuleType("networks.lora_generic")
+        module.create_network = lambda *args, **kwargs: Net()
+        sys.modules["networks.lora_generic"] = module
+        cls.full, cls.full_log = cls.run_training("full", "--save-every-steps", "4", "--save-state")
+
+    @classmethod
+    def tearDownClass(cls):
+        for p in reversed(cls.patches):
+            p.stop()
+        cls.stack.cleanup()
+
+    @classmethod
+    def run_training(cls, name, *extra, epochs=3):
+        cls.log.clear()
+        output = cls.root / name
+        argv = ["train.py", "--mode", "stock", "--epochs", str(epochs), "--lr", "0.05", "--output", str(output)]
+        for key in ("dit", "text-encoder", "vae"):
+            argv += ["--" + key, str(cls.model)]
+        # A real run is a new process. Clear what sd-scripts and Accelerate keep globally.
+        import library.strategy_base as base
+        from accelerate.state import AcceleratorState
+
+        AcceleratorState._reset_state(True)
+        with (patch.object(base.TokenizeStrategy, "_strategy", None),
+              patch.object(base.TextEncodingStrategy, "_strategy", None),
+              patch.object(sys, "argv", argv + ["--dataset", str(cls.data), *extra])):
+            train.main()
+        return output, list(cls.log)
+
+    def weights(self, path):
+        from safetensors.torch import load_file
+
+        return {k: v.numpy().tobytes() for k, v in load_file(path).items()}
+
+    def test_resume(self):
+        size = IMAGES * REPEATS
+        self.assertEqual(len(self.full_log), 3 * size)
+        # Two newest snapshots stay. The LoRA files all stay.
+        kept = sorted(p.name for p in self.full.glob("*-step*-state*"))
+        self.assertEqual(kept, ["moss_lora-step00000036-state", "moss_lora-step00000040-state"])
+        self.assertEqual(len(list(self.full.glob("*-step*.safetensors"))), 10)
+        with patch("rs_moss.midrun.shutil.rmtree"):
+            every, log = self.run_training("every", "--save-every-steps", "1")
+        self.assertEqual(log, self.full_log)
+        # First step, around both epoch ends, and one step before the last.
+        for step in (1, 13, 14, 15, 27, 28, 29, 41):
+            with self.subTest(step=step):
+                state = every / f"moss_lora-step{step:08d}-state"
+                resumed, log = self.run_training(f"resumed{step}", "--resume", str(state), "--save-every-steps", "20")
+                self.assertEqual(log, self.full_log[step:])
+                self.assertEqual(self.weights(resumed / "moss_lora.safetensors"),
+                                 self.weights(self.full / "moss_lora.safetensors"))
+                for total in (20, 40):
+                    if total > step:
+                        self.assertEqual(self.weights(resumed / f"moss_lora-step{total:08d}.safetensors"),
+                                         self.weights(self.full / f"moss_lora-step{total:08d}.safetensors"))
+
+    def test_resume_twice(self):
+        # Two interruptions, the second inside a run that was itself resumed.
+        with patch("rs_moss.midrun.shutil.rmtree"):
+            first, _ = self.run_training("a", "--save-every-steps", "9")
+            second, _ = self.run_training("b", "--save-every-steps", "11", "--resume",
+                                          str(first / "moss_lora-step00000009-state"))
+        _, log = self.run_training("c", "--resume", str(second / "moss_lora-step00000022-state"))
+        self.assertEqual(log, self.full_log[22:])
+
+    def test_epoch_state(self):
+        # Epoch-end states also continue with the same order as an uninterrupted run.
+        _, log = self.run_training("epoch", "--resume", str(self.full / "moss_lora-000001-state"))
+        self.assertEqual(log, self.full_log[IMAGES * REPEATS:])
+
+    def test_default_run_is_unchanged(self):
+        from rs_moss import midrun
+
+        _, plain = self.run_training("plain")
+        self.assertEqual(plain, self.full_log)
+        from torch.utils.data import RandomSampler
+
+        with patch.object(midrun, "tracked", side_effect=lambda saved: nullcontext([])):
+            _, stock = self.run_training("stock_order", epochs=1)
+        self.assertEqual(stock, self.full_log[:IMAGES * REPEATS])
+        self.assertIs(torch.utils.data.dataloader.RandomSampler, RandomSampler)
+
+    def test_changed_dataset(self):
+        state = self.full / "moss_lora-step00000036-state"
+        path = state / "data_position.json"
+        original = path.read_text()
+        self.addCleanup(path.write_text, original)
+        path.write_text(json.dumps(dict(json.loads(original), items=IMAGES * REPEATS + 1)))
+        with self.assertRaises(ValueError):
+            self.run_training("changed", "--resume", str(state))
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0], *REST])

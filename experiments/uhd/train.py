@@ -32,6 +32,12 @@ def options(argv=None):
     p.add_argument("--epochs", type=positive, default=1, help="Total epochs, including resumed epochs")
     p.add_argument("--resume", type=Path, help="Trusted epoch-end state directory from this trainer")
     p.add_argument("--save-state", action="store_true", help="Also save optimizer and RNG state each epoch")
+    p.add_argument(
+        "--save-every-steps",
+        type=positive,
+        metavar="N",
+        help="Also save the LoRA and a resumable state every N steps, keeping the newest two states",
+    )
     p.add_argument("--rank", type=positive, default=32, help="LoRA rank for stock or Ada/Blackwell")
     p.add_argument("--alpha", type=float, help="Positive LoRA alpha (defaults to rank)")
     p.add_argument("--seed", type=int, default=42)
@@ -65,6 +71,8 @@ def options(argv=None):
         p.error("--audit-warmup requires --audit with at least one warmup and one timed update")
     if not 0 < a.lr < float("inf") or a.audit and a.audit <= 0:
         p.error("Require a finite positive LR and at least one update if auditing")
+    if a.audit and a.save_every_steps:
+        p.error("--audit does not save. Drop --save-every-steps")
     if not __debug__ or int(os.getenv("WORLD_SIZE", "1")) != 1:
         p.error("Run a single Python process without -O")
     return a
@@ -94,8 +102,15 @@ def dataset_check(path):
 
 
 def resume_position(folder, total):
+    """Completed epochs and trained steps. The steps can end inside the next epoch."""
     state = json.loads((folder / "train_state.json").read_text())
     epoch, step = state["current_epoch"], state["current_step"]
+    position = data_position(folder)
+    if position is not None and position["done"] < position["items"]:
+        completed = epoch - 1
+        if not 0 <= completed < total or step != completed * position["items"] + position["done"]:
+            raise ValueError("Expected a saved position below the total --epochs")
+        return completed, step
     if (
         type(epoch) is not int
         or type(step) is not int
@@ -105,6 +120,12 @@ def resume_position(folder, total):
     ):
         raise ValueError("Expected a completed epoch boundary below the total --epochs")
     return epoch, step
+
+
+def data_position(folder):
+    # Written by rs_moss.midrun. States from older versions lack it.
+    path = folder / "data_position.json"
+    return json.loads(path.read_text()) if path.is_file() else None
 
 
 def record_cumulative_step(offset, output_dir):
@@ -294,13 +315,18 @@ def main():
     mt.args_util.verify_command_line_training_args(args)
     a.output.mkdir(exist_ok=True, parents=True)
 
-    resumed_steps = resume_position(a.resume, a.epochs)[1] if a.resume else 0
+    completed, resumed_steps = resume_position(a.resume, a.epochs) if a.resume else (0, 0)
+    position = data_position(a.resume) if a.resume else None
+    inside = position["done"] % position["items"] if position else 0
 
+    from rs_moss import midrun
     from rs_moss.alpha_export import AlphaExportMixin
+
+    snapshots = midrun.Snapshots(a.output, args.output_name)
 
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None
-        offset_registered = False
+        position_registered = False
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -315,7 +341,8 @@ def main():
             if val_dataset_group is not None:
                 raise ValueError("Validation datasets are unsupported in this profile")
             if resumed_steps:
-                restore_epoch_order(train_dataset_group, args.initial_epoch - 1)
+                # Inside an epoch, its own shuffle has already happened as well.
+                restore_epoch_order(train_dataset_group, completed + bool(inside))
             return super().assert_extra_args(args, train_dataset_group, val_dataset_group)
 
         def on_step_start(
@@ -324,19 +351,21 @@ def main():
             super().on_step_start(
                 args, accelerator, network, text_encoders, unet, batch, weight_dtype, is_train
             )
-            if resumed_steps and not self.offset_registered:
-                if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
-                    raise ValueError("Expected matching optimizer schedule and saved step")
-                if (
-                    int(self._metadata["ss_num_batches_per_epoch"]) * (args.initial_epoch - 1)
-                    != resumed_steps
-                ):
-                    raise ValueError("Batch count changed since epoch-end snapshot")
-                handle = accelerator.register_save_state_pre_hook(
-                    lambda models, weights, output_dir: record_cumulative_step(resumed_steps, output_dir)
-                )
+            if not self.position_registered:
+                if resumed_steps:
+                    if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
+                        raise ValueError("Expected matching optimizer schedule and saved step")
+                    if int(self._metadata["ss_num_batches_per_epoch"]) * completed + inside != resumed_steps:
+                        raise ValueError("Batch count changed since the saved state")
+
+                def record_position(models, weights, output_dir):
+                    record_cumulative_step(resumed_steps, output_dir)
+                    midrun.write(samplers[0], output_dir)
+
+                handle = accelerator.register_save_state_pre_hook(record_position)
                 stack.callback(handle.remove)
-                self.offset_registered = True
+                self.network = accelerator.unwrap_model(network)
+                self.position_registered = True
             if not fast and os.getenv("MOSS_HOST")=="1" and not getattr(self,"host_setup",False):
                 from rs_moss.reference import host_inputs
                 stack.enter_context(host_inputs(accelerator.unwrap_model(unet)))
@@ -369,9 +398,22 @@ def main():
                                  host_maxrss_KiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
                     with (a.output / "stream.jsonl").open("a") as out:
                         print(json.dumps(dict(step=global_step, **extra, **self.cycle.stats)), file=out)
+            total = global_step + resumed_steps
+            if a.save_every_steps and epoch is None and total % a.save_every_steps == 0:
+                self._save_model(
+                    args=args,
+                    accelerator=accelerator,
+                    save_dtype=torch.bfloat16,
+                    ckpt_name=f"{args.output_name}-step{total:08d}.safetensors",
+                    unwrapped_nw=self.network,
+                    steps=global_step,
+                    epoch_no=int(self._metadata["ss_epoch"]),
+                )
+                snapshots.save(accelerator, total)
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
     with ExitStack() as stack:
+        samplers = stack.enter_context(midrun.tracked(position))
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))

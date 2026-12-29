@@ -1,0 +1,27 @@
+# Style LoRA from a large 3072x3072-class dataset. See experiments/uhd/STYLE_3K.md
+[general]
+caption_extension = ".txt"
+shuffle_caption = false
+enable_bucket = true
+bucket_no_upscale = true
+bucket_reso_steps = 16
+min_bucket_reso = 256
+max_bucket_reso = 6144
+
+# Every image at 1K: palette, shapes and composition from the whole collection.
+[[datasets]]
+resolution = 1024
+batch_size = 1
+
+[[datasets.subsets]]
+image_dir = "/absolute/path/to/all_images"
+num_repeats = 1
+
+# About 1,000 representative images at full size: brush strokes and fine texture.
+[[datasets]]
+resolution = 3072
+batch_size = 1
+
+[[datasets.subsets]]
+image_dir = "/absolute/path/to/selected_3k"
+num_repeats = 1

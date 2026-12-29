@@ -39,6 +39,8 @@
 
 [4K에서 Q·K 압축 해제와 LoRA 덧셈·RMSNorm·RoPE를 한 번에 처리](QK_FUSION.md) · [교차 측정 자료](qk_fusion.json)
 
+[3072×3072 버킷으로 화풍 LoRA 학습, 에포크 중간 저장과 재개](STYLE_3K.md)
+
 [손실 있는 선택 옵션: 어텐션 역전파에서 일부 쿼리 블록 생략](LAZY.md) · GPU 미검증, 기본 꺼짐
 
 [4K에서 QKV·FFN 재사용과 어텐션 역전파를 분리한 비교](BACKWARD.md) · [검증 자료](backward.json)

@@ -1,0 +1,123 @@
+"""Save and resume inside an epoch, continuing the exact data order and random draws.
+
+sd-scripts restores weights, optimizer and RNG but restarts the epoch. Three things
+are missing and stored here: the RNG state behind the epoch's permutation, how many
+items were trained, and the Python/NumPy RNG before the item that the loader had
+already prefetched. NumPy and Python drive captions and flips during that fetch.
+"""
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import random
+import shutil
+
+import numpy as np
+import torch
+from torch.utils.data import RandomSampler, dataloader
+
+NAME = "data_position.json"
+
+
+class Sampler(RandomSampler):
+    """Stock permutation, with a record of where it started and what was fetched."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.saved = None
+        self.pulled = 0
+
+    def __iter__(self):
+        if self.generator is not None:
+            raise RuntimeError("Expected the permutation to come from the torch RNG")
+        saved, self.saved = self.saved, None
+        skip = saved["done"] if saved is not None and saved["done"] < saved["items"] else 0
+        if skip:
+            # The loader has already taken its own seed. Rebuild this epoch's order,
+            # then continue from the draws that followed the last trained step.
+            torch.set_rng_state(_tensor(saved["start"]))
+        self.start = torch.get_rng_state()
+        order = list(super().__iter__())
+        if skip:
+            if saved["items"] != len(order):
+                raise ValueError(f"The dataset has {len(order)} items, the saved run had {saved['items']}")
+            torch.set_rng_state(_tensor(saved["torch"]))
+            _set_python(saved["before"])
+        self.pulled = skip
+        for index in order[skip:]:
+            self.before = _get_python()
+            self.pulled += 1
+            yield index
+
+    def position(self, done):
+        n = len(self)
+        # The loader stays one item ahead, except at the end of an epoch.
+        if not 0 < done <= n or self.pulled != min(done + 1, n):
+            raise RuntimeError(f"Unexpected data position: {done} trained, {self.pulled} fetched of {n}")
+        return dict(items=n, done=done, start=_hex(self.start),
+                    torch=_hex(torch.get_rng_state()), before=self.before)
+
+
+def _hex(state):
+    return state.numpy().tobytes().hex()
+
+
+def _tensor(text):
+    return torch.frombuffer(bytearray.fromhex(text), dtype=torch.uint8)
+
+
+def _get_python():
+    kind, keys, *rest = np.random.get_state()
+    return [random.getstate(), [kind, keys.tolist(), *rest]]
+
+
+def _set_python(state):
+    (version, keys, gauss), (kind, array, *rest) = state
+    random.setstate((version, tuple(keys), gauss))
+    np.random.set_state((kind, np.array(array, dtype=np.uint32), *rest))
+
+
+@contextmanager
+def tracked(saved=None):
+    """Make shuffling loaders built inside use Sampler. Yields the list of them."""
+    made = []
+
+    class Tracked(Sampler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.saved = saved
+            if made:
+                raise RuntimeError("Expected a single shuffled training loader")
+            made.append(self)
+
+    stock = dataloader.RandomSampler
+    dataloader.RandomSampler = Tracked
+    try:
+        yield made
+    finally:
+        dataloader.RandomSampler = stock
+
+
+def write(sampler, folder):
+    """Call after train_state.json holds the cumulative step."""
+    state = json.loads((Path(folder) / "train_state.json").read_text())
+    done = state["current_step"] - (state["current_epoch"] - 1) * len(sampler)
+    (Path(folder) / NAME).write_text(json.dumps(sampler.position(done)))
+
+
+class Snapshots:
+    """Write complete state folders only, and keep the newest ones of this run."""
+
+    def __init__(self, output, name, keep=2):
+        self.output, self.name, self.keep = Path(output), name, keep
+        self.made = []
+
+    def save(self, accelerator, step):
+        final = self.output / f"{self.name}-step{step:08d}-state"
+        partial = final.with_name(final.name + ".partial")
+        accelerator.save_state(str(partial))
+        partial.rename(final)
+        self.made.append(final)
+        while len(self.made) > self.keep:
+            shutil.rmtree(self.made.pop(0))
+        return final
