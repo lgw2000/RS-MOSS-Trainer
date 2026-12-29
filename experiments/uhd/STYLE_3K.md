@@ -18,6 +18,29 @@
 
 **`--blackwell --big-vram --schedule 2560:3,3072:1`을 쓰세요.** VRAM 절약 옵션은 필요 없습니다.
 
+### 한 번에 테스트하고 시작하기
+
+서버에서 Claude Code를 쓴다면 저장소 폴더에서 열고 "학습 준비하고 전부 테스트해줘"라고 하면 됩니다. [CLAUDE.md](../../CLAUDE.md)에 적힌 순서대로 진행합니다. 직접 할 때는 다음과 같습니다.
+
+```bash
+cd experiments/uhd
+bash setup.sh && source .venv/bin/activate
+export MOSS_RUNS=/영구볼륨/style MOSS_MODELS=/영구볼륨/models
+cp ../../examples/style-2560.toml "$MOSS_RUNS/custom.toml"   # image_dir를 고치세요
+python tune.py --schedule 2560:75%,3072:25% --rank 128 --background white --check   # 서버와 데이터만 점검
+python tune.py --schedule 2560:75%,3072:25% --rank 128 --background white           # 전체 테스트
+```
+
+`tune.py`가 하는 일:
+
+1. **점검**: GPU를 통째로 받았는지(SM 188개, MIG), 전력 제한, RAM, 디스크, 모델 파일, 깨진 이미지, 없는 캡션, 투명 이미지
+2. **측정**: 내 이미지 4장으로 해상도마다 순정, 기본 부스트, `--big-vram`, 8비트 행렬곱 두 가지를 잽니다
+3. **검증**: 무손실 설정은 가중치·기울기·옵티마이저 해시가 순정과 같아야 통과합니다. 순정이 실패한 해상도에서는 "대조 못 함"으로 표시합니다
+4. **저장 시험**: 고른 설정으로 실제로 저장하고, 중간에서 재개한 LoRA를 비교합니다
+5. **결과**: `report.md`에 시간표를, `train.sh`에 고른 학습 명령을 씁니다
+
+8비트 행렬곱은 학습 결과가 달라지므로 시간만 알려주고 고르지 않습니다. `--allow-lossy`를 주면 10% 이상 빠를 때 고릅니다. `--go --max-hours 30`을 주면 모두 통과하고 예상 시간이 30시간 이내일 때 바로 학습을 시작합니다. 해상도 비율과 랭크는 화질에 관한 선택이라 자동으로 바꾸지 않습니다.
+
 ### 에포크 안에서 해상도 나누기
 
 `--schedule 2560:3,3072:1`이면 매 에포크의 앞 75%는 2560² 면적으로 줄여서, 뒤 25%는 3072² 면적으로 학습합니다. 적은 순서대로 구간이 나뉘고 구간 안에서는 순서를 섞습니다. 이미지 폴더는 하나만 있으면 됩니다([설정 예시](../../examples/style-2560.toml)).

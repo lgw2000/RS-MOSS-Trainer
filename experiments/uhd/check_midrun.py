@@ -344,6 +344,32 @@ num_repeats = 1
                 self.run_training("plan_other", "--schedule", "256:1,384:1", "--resume",
                                   str(full / "moss_lora-step00000009-state"), epochs=5)
 
+    def test_tune_sample(self):
+        """sd-scripts accepts the small dataset that tune.py writes, and buckets it like the full one."""
+        import tomllib
+
+        from library.config_util import BlueprintGenerator, ConfigSanitizer, generate_dataset_group_by_blueprint
+        from rs_moss.schedule import expand, parse
+        import tune
+
+        folder = self.root / "sample 폴더"
+        folder.mkdir()
+        source = self.root / "sample.toml"
+        text = self.data.read_text().replace("[[datasets.subsets]]", """[[datasets.subsets]]
+alpha_mask = true
+keep_tokens = 1
+custom_attributes = { a = 1 }""", 1)
+        source.write_text(text)
+        images, _ = tune.scan(source)
+        count = tune.sample(images, 256, folder)
+        spec = expand(tomllib.loads((folder / "custom.toml").read_text()), parse("256:1,320:1"))
+        import argparse
+        generator = BlueprintGenerator(ConfigSanitizer(True, True, False, True))
+        blueprint = generator.generate(spec, argparse.Namespace())
+        group, _ = generate_dataset_group_by_blueprint(blueprint.dataset_group)
+        self.assertEqual([len(d) for d in group.datasets], [count, count])
+        self.assertTrue(all(s.alpha_mask and s.keep_tokens == 1 for d in group.datasets for s in d.subsets))
+
     def test_background(self):
         from contextlib import ExitStack
         from library import caching, utils
