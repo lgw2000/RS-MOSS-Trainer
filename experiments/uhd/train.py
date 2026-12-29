@@ -62,6 +62,10 @@ def options(argv=None):
     p.add_argument("--crop-rate", type=float, default=0.75, help="Share of those images to crop (default 0.75)")
     p.add_argument("--schedule", metavar="PLAN",
                    help="Split each epoch into resolution phases by share, such as 2560:75%%,3072:25%% or 2560:3,3072:1. Changes results.")
+    p.add_argument("--schedule-by", choices=("turn", "size"), default="turn",
+                   help="Who gets the higher resolutions. turn: all images in turn. size: the largest originals of each group.")
+    p.add_argument("--schedule-group", metavar="REGEX",
+                   help="With --schedule-by size: the part of a file name shared by one group. Default: its folder.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -75,6 +79,14 @@ def options(argv=None):
             parse(a.schedule)
         except ValueError as exc:
             p.error(f"--schedule: {exc}")
+    if a.schedule_by == "size" and not a.schedule or a.schedule_group and a.schedule_by != "size":
+        p.error("--schedule-group needs --schedule-by size, which needs --schedule")
+    if a.schedule_group:
+        import re
+        try:
+            re.compile(a.schedule_group)
+        except re.error as exc:
+            p.error(f"--schedule-group: {exc}")
     if a.background:
         from PIL import ImageColor
         try:
@@ -359,7 +371,7 @@ def main():
     windows = plan = None
     if a.schedule:
         from rs_moss import schedule
-        plan = schedule.Plan(a.schedule, a.epochs, a.seed)
+        plan = schedule.Plan(a.schedule, a.epochs, a.seed, a.schedule_by, a.schedule_group)
         with a.dataset.open("rb") as f:
             spec = schedule.expand(tomllib.load(f), plan.entries)
         args.dataset_config = str(a.output / "schedule.json")

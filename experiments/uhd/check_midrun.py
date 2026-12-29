@@ -344,6 +344,42 @@ num_repeats = 1
                 self.run_training("plan_other", "--schedule", "256:1,384:1", "--resume",
                                   str(full / "moss_lora-step00000009-state"), epochs=5)
 
+    def test_schedule_by_size(self):
+        """The largest originals of each skin get the high resolution, also after a resume."""
+        images = self.root / "skin_images"
+        images.mkdir()
+        rng, names = np.random.default_rng(2), []
+        for skin in "ab":
+            for kind, size in (("stand0", (300, 400)), ("stand1", (400, 300)), ("cut", (600, 340)), ("inter", (500, 500))):
+                Image.fromarray(rng.integers(0, 256, (*size[::-1], 3), dtype=np.uint8)).save(images / f"{skin}_{kind}.png")
+                names.append(kind)
+                (images / f"{skin}_{kind}.txt").write_text("x" * len(names))
+        data = self.root / "skins.toml"
+        data.write_text(f"""
+[general]
+caption_extension = ".txt"
+enable_bucket = true
+bucket_no_upscale = true
+bucket_reso_steps = 16
+[[datasets]]
+[[datasets.subsets]]
+image_dir = "{images}"
+num_repeats = 1
+""")
+        extra = "--schedule", "256:75%,384:25%", "--schedule-by", "size", "--schedule-group", "^([ab])_"
+        with patch.object(type(self), "data", data), patch("rs_moss.midrun.shutil.rmtree"):
+            full, log = self.run_training("skins", *extra, "--save-every-steps", "3", "--save-state", epochs=3)
+            for epoch in range(3):
+                rows = log[8 * epoch:8 * epoch + 8]
+                self.assertEqual(sorted(r[3][1] for r in rows), list(range(1, 9)))
+                self.assertEqual([names[int(r[3][1]) - 1] == "inter" for r in rows], [False] * 6 + [True] * 2)
+                self.assertEqual([r[0][1:] == (384, 384) for r in rows], [False] * 6 + [True] * 2)
+            resumed, part = self.run_training("skins_again", *extra, "--resume",
+                                              str(full / "moss_lora-step00000015-state"), epochs=3)
+            self.assertEqual(part, log[15:])
+            with self.assertRaises(ValueError):
+                self.run_training("skins_other", *extra[:2], "--resume", str(full / "moss_lora-step00000015-state"), epochs=3)
+
     def test_tune_sample(self):
         """sd-scripts accepts the small dataset that tune.py writes, and buckets it like the full one."""
         import tomllib

@@ -13,6 +13,7 @@ from datetime import datetime
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -20,7 +21,7 @@ import subprocess
 import sys
 import tomllib
 
-from rs_moss.schedule import cycle, parse
+from rs_moss.schedule import Plan, parse
 
 ROOT = Path(__file__).resolve().parent
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -36,6 +37,8 @@ RUN_ONLY = {"name", "gpu", "check", "go", "max_hours", "change_fixed"}
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--schedule", metavar="PLAN", help="Such as 2560:75%%,3072:25%%")
+    p.add_argument("--schedule-by", choices=("turn", "size"), default="turn", help="See train.py --help")
+    p.add_argument("--schedule-group", metavar="REGEX")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
@@ -84,6 +87,12 @@ def options(argv=None, runs=None):
         a.entries = parse(a.schedule)
     except ValueError as exc:
         p.error(f"--schedule: {exc}")
+    if a.schedule_group and a.schedule_by != "size":
+        p.error("--schedule-group needs --schedule-by size")
+    try:
+        re.compile(a.schedule_group or "")
+    except re.error as exc:
+        p.error(f"--schedule-group: {exc}")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
     if min(a.rank, a.epochs, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
@@ -99,6 +108,10 @@ def choices(a):
     """Training options shared by the tests and the real run."""
     return ["--rank", str(a.rank), "--lr", str(a.lr), "--seed", str(a.seed), *(["--alpha", str(a.alpha)] if a.alpha else []),
             *(["--background", a.background] if a.background else [])]
+
+
+def order(a):
+    return ["--schedule-by", a.schedule_by, *(["--schedule-group", a.schedule_group] if a.schedule_group else [])]
 
 
 def device(gpu):
@@ -150,17 +163,41 @@ def scan(path):
     return images, notes
 
 
+def arranged(a, images, by):
+    plan = Plan(a.schedule, a.epochs, a.seed, by, a.schedule_group if by == "size" else None)
+    plan.arrange({str(i["path"]): (i["repeats"], i["size"]) for i in images})
+    return plan
+
+
+def compare_orders(a, images):
+    """How often the highest resolution really shows more than the next one, for both ways to hand it out."""
+    if len(a.entries) < 2:
+        return []
+    ranks = sorted(range(len(a.entries)), key=lambda e: a.entries[e][0])
+    below, top = a.entries[ranks[-2]][0], a.entries[ranks[-1]][0]
+    area = {str(i["path"]): math.prod(i["size"]) for i in images}
+    lines = [f"원본 크기: {below}² 이하 {sum(x <= below**2 for x in area.values())}장, "
+             f"그 위로 {top}² 미만 {sum(below**2 < x < top**2 for x in area.values())}장, "
+             f"{top}² 이상 {sum(x >= top**2 for x in area.values())}장"]
+    for by, name in (("turn", "모든 이미지가 돌아가며"), ("size", "묶음마다 큰 원본부터")):
+        plan = arranged(a, images, by)
+        given = [area[plan.items[i][0]] for i in range(len(plan)) if plan.entry(0, i) == ranks[-1]]
+        groups = f" · 묶음 {len(plan.groups)}개" if by == "size" else ""
+        lines.append(f"{'▶' if by == a.schedule_by else ' '} {name} (--schedule-by {by}{groups}): 1에포크 {top}² 차례 {len(given)}번 중 "
+                     f"{sum(x > below**2 for x in given)}번이 {below}²보다 크게 학습됨")
+    return lines
+
+
 def needs(a, images):
     """Images trained per epoch and cached in total at each resolution, and bytes of disk."""
-    steps = sum(i["repeats"] for i in images)
-    total = len(cycle(a.entries))
-    rows, disk = [], 0
-    for size, weight in a.entries:
-        cached = len(images) * min(1, a.epochs * weight / total)
+    plan, by_path = arranged(a, images, a.schedule_by), {str(i["path"]): i for i in images}
+    steps, rows, disk = len(plan), [], 0
+    for number, (size, weight) in enumerate(a.entries):
+        used = plan.used(number)
         # FP32 latents take 2 bytes per pixel, masks another 4.
-        disk += cached * sum((6 if i["settings"].get("alpha_mask") else 2) * min(size**2, math.prod(i["size"]))
-                             for i in images) / len(images)
-        rows.append(dict(size=size, steps=steps * weight / total, cached=round(cached)))
+        disk += sum((6 if i["settings"].get("alpha_mask") else 2) * min(size**2, math.prod(i["size"]))
+                    for i in (by_path[p] for p in used))
+        rows.append(dict(size=size, steps=steps * weight / len(plan.slots), cached=len(used)))
     # Text features, LoRA files and resumable states.
     files = steps * a.epochs / 1000 + 2
     return rows, disk + len(images) * 2e6, a.rank / 512 * (files * 2.4e9 + 3 * 14e9)
@@ -232,7 +269,13 @@ def check(a, gpu, models, runs):
     small = sum(math.prod(i["size"]) < 0.9 * top**2 for i in images)
     if small:
         warn.append(f"{top}²보다 작은 이미지 {small}장. 키우지 않고 원래 크기로 학습합니다")
-    _, cache, saves = needs(a, images)
+    try:
+        _, cache, saves = needs(a, images)
+    except ValueError as exc:
+        stop.append(str(exc))
+        return stop, warn, images
+    if a.schedule_by == "size" and len(arranged(a, images, "size").groups) == 1:
+        warn.append("이미지가 한 묶음입니다. 스킨마다 나누려면 폴더를 나누거나 --schedule-group으로 파일 이름의 스킨 부분을 지정하세요")
     room = defaultdict(float)
     room[images[0]["path"].parent] += cache
     room[runs] += saves
@@ -266,10 +309,9 @@ def sample(images, top, folder, count=4):
     for number, group in enumerate(groups.values()):
         home = folder / f"images{number}"
         home.mkdir()
-        for k, i in enumerate(group):
-            shutil.copyfile(i["path"], home / f"{k}{i['path'].suffix}")
-            if i["caption"].is_file():
-                shutil.copyfile(i["caption"], (home / str(k)).with_suffix(i["caption"].suffix))
+        for i in group:
+            for source in filter(Path.is_file, (i["path"], i["caption"])):
+                shutil.copyfile(source, home / source.name)  # --schedule-group reads the name.
         keep = {k: v for k, v in group[0]["settings"].items()
                 if k not in block and k not in other}
         lines += ["[[datasets.subsets]]", f"image_dir = {json.dumps(str(home), ensure_ascii=False)}", "num_repeats = 1",
@@ -335,7 +377,7 @@ class Bench:
     def smoke(self, mode, flags):
         """Train and save for real, resume from the middle, and compare the two LoRAs."""
         plan = ",".join(f"{size}:1" for size, _ in self.a.entries)
-        flags = [*flags, "--schedule", plan, "--epochs", "2", "--noise-levels", self.a.noise_levels]
+        flags = [*flags, "--schedule", plan, *order(self.a), "--epochs", "2", "--noise-levels", self.a.noise_levels]
         every, total = max(1, self.count // 2), 2 * self.count
         folder, error = self.run("save", mode, [*flags, "--save-every-steps", str(every)])
         if error:
@@ -387,7 +429,7 @@ def choose(candidates, results, steps, allow_lossy):
 
 def training(a, runs, mode, flags, seconds):
     every = a.save_every_steps or max(100, round(3600 / seconds / 100) * 100)  # About once an hour.
-    args = [*flags, "--schedule", a.schedule, *choices(a), "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
+    args = [*flags, "--schedule", a.schedule, *order(a), *choices(a), "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
             "--save-every-steps", str(every), "--save-state"]
     return (f"#!/bin/bash\nset -eu\ncd {shlex.quote(str(ROOT))}\n"
             f"export MOSS_RUNS={shlex.quote(str(runs))} MOSS_CACHED=0 MOSS_STATS=1 MOSS_PYTHON={shlex.quote(sys.executable)}\n"
@@ -396,7 +438,7 @@ def training(a, runs, mode, flags, seconds):
 
 
 def defaults(a):
-    return dict(rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+    return dict(schedule_by=a.schedule_by, rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
                 background=a.background or "없음", seed=a.seed)
 
 
@@ -454,6 +496,8 @@ def main(argv=None):
         print("⚠", text)
     for text in stop:
         print("✗", text)
+    if images and not stop:
+        print("\n".join(compare_orders(a, images)))
     if stop:
         return 2
     if a.check:

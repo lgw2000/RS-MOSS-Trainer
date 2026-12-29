@@ -47,7 +47,7 @@ class ScheduleTests(unittest.TestCase):
     def plan(self, text, epochs, images=1000):
         entries = parse(text)
         datasets = [SimpleNamespace(
-            image_data={str(i): SimpleNamespace(absolute_path=f"/d/{i}") for i in range(images)},
+            image_data={str(i): SimpleNamespace(absolute_path=f"/d/{i}", image_size=(10, 10)) for i in range(images)},
             buckets_indices=[SimpleNamespace(bucket_index=0, batch_index=i) for i in range(images)],
             bucket_manager=SimpleNamespace(buckets=[[str(i) for i in range(images)]]), current_epoch=0,
         ) for _ in entries]
@@ -77,6 +77,52 @@ class ScheduleTests(unittest.TestCase):
                 self.assertEqual(part, [i for i in order if i in set(part)])
             last += got[750:]
         self.assertEqual(sorted(last), list(range(1000)))
+
+    def by_size(self, images, text="2560:3,3072:1", epochs=4, group=r"^(\w+?)_"):
+        plan = Plan(text, epochs, 42, "size", group)
+        plan.arrange(images)
+        return plan
+
+    def test_largest_of_each_skin(self):
+        # 100 skins: 4 standing < 2 cut scenes < 2 interactions.
+        images = {f"/d/skin{s}_{kind}{k}.png": (1, size) for s in range(100) for kind, size, n in (
+            ("stand", (1500, 2500), 4), ("cut", (3840, 2160), 2), ("inter", (4000, 4000), 2)) for k in range(n)}
+        plan = self.by_size(images)
+        for epoch in range(4):
+            top = [plan.items[i][0] for i in range(800) if plan.entry(epoch, i)]
+            self.assertEqual(sorted(top), sorted(p for p in images if "inter" in p))
+        self.assertEqual(len(plan.used(0)), 600)
+        self.assertEqual(sorted(p for p, _ in plan.items), sorted(images))
+
+    def test_small_skins_take_turns(self):
+        # 3 images hold 0.75 of a slot: three epochs of four, always the largest.
+        images = {f"/d/skin{s}_{k}.png": (1, (1000 + k, 1000)) for s in range(40) for k in range(3)}
+        plan = self.by_size(images)
+        top = [[plan.items[i][0] for i in range(120) if plan.entry(e, i)] for e in range(4)]
+        self.assertEqual([len(t) for t in top], [30] * 4)
+        self.assertEqual(set(Counter(sum(top, [])).values()), {3})
+        self.assertTrue(all(p.endswith("_2.png") for p in sum(top, [])))
+
+    def test_equal_sizes_take_turns(self):
+        images = {f"/d/a_{k}.png": (1, (9, 9)) for k in range(4)} | {f"/d/a_s{k}.png": (1, (5, 5)) for k in range(4)}
+        plan = self.by_size(images)
+        top = Counter(plan.items[i][0] for e in range(4) for i in range(8) if plan.entry(e, i))
+        self.assertEqual(top, {f"/d/a_{k}.png": 2 for k in range(4)})
+
+    def test_any_mixture_and_repeats(self):
+        images = {f"/{s}/{k}.png": (2, (100 * k + 1, 10)) for s in "ab" for k in range(5)}
+        plan = self.by_size(images, "3072:30%,1024:20%,2560:50%", 1, None)  # Not listed by size.
+        self.assertEqual(Counter(plan.entry(0, i) for i in range(20)), {0: 6, 1: 4, 2: 10})
+        for s in "ab":
+            sizes = [plan.entries[plan.entry(0, i)][0] for i in range(20) if plan.items[i][0][1] == s]
+            self.assertEqual(sizes, [1024] * 2 + [2560] * 5 + [3072] * 3)
+        with self.assertRaises(ValueError):
+            self.by_size(images, group="skin")
+        self.assertNotEqual(plan.text, Plan("3072:30%,1024:20%,2560:50%", 1, 42).text)
+        for bad in (["--schedule-by", "size"], ["--schedule", "512", "--schedule-group", "a"],
+                    ["--schedule", "512", "--schedule-by", "size", "--schedule-group", "("]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                train.options([*FILES, *bad])
 
     def test_uneven_shares(self):
         # Shares hold in every epoch, and images take turns long before a 100 epoch cycle ends.

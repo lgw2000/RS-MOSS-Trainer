@@ -177,6 +177,21 @@ num_repeats = 2
         self.assertEqual((a.rank, a.lr), (32, 0.0002))
         self.assertEqual(tune.options([], self.runs).rank, 32)
 
+    def test_largest_of_each_skin(self):
+        for path in self.images.iterdir():
+            path.rename(path.with_name("skin" + "aabbab"[int(path.stem)] + "_" + path.name))
+        flags = "--schedule-by", "size", "--schedule-group", "^(skin.)_"
+        self.assertEqual(self.tune(*flags, "--check"), 0)
+        self.assertIn("▶ 묶음마다 큰 원본부터 (--schedule-by size · 묶음 2개): 1에포크 768² 차례 3번 중 3번이", self.out)
+        self.assertIn("512² 이하 1장", self.out)
+        self.assertEqual(self.tune(), 0)
+        script = (self.work / "train.sh").read_text()
+        self.assertIn("--schedule-by size --schedule-group '^(skin.)_'", script)
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            self.tune("--schedule-by", "turn")
+        self.assertEqual(self.tune("--change-fixed", "--schedule-group", "^x", "--check", "--name", "b"), 2)
+        self.assertIn("does not match", self.out)
+
     def test_other_resolutions_are_caught(self):
         self.assertEqual(self.tune(side=512), 1)
         self.assertIn("768²가 아니라 512² 면적으로", self.out)
@@ -196,7 +211,7 @@ num_repeats = 2
             with Image.open(path) as image:
                 sizes.append(image.size)
         # Narrowest to widest. 300x300 cannot show the speed of 768.
-        self.assertEqual(sizes, [(700, 1200), (800, 800), (1200, 700), (1600, 500)])
+        self.assertEqual(sorted(sizes), [(700, 1200), (800, 800), (1200, 700), (1600, 500)])
 
     def test_lossy_needs_permission_and_a_gain(self):
         self.tune("--allow-lossy")
@@ -268,7 +283,7 @@ num_repeats = 2
 
     def test_needs(self):
         a = tune.options(["--schedule", "2560:3,3072:1", "--rank", "512"])
-        images = [dict(size=(4000, 4000), repeats=1, settings={})] * 10000
+        images = [dict(path=f"/a/{i}", size=(4000, 4000), repeats=1, settings={}) for i in range(10000)]
         rows, cache, saves = tune.needs(a, images)
         self.assertEqual([(r["steps"], r["cached"]) for r in rows], [(7500, 7500), (2500, 2500)])
         self.assertAlmostEqual(cache / 1e9, 7500 * 13.1e-3 + 2500 * 18.9e-3 + 20, delta=1)

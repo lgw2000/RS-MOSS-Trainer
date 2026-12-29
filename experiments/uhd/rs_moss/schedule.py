@@ -4,10 +4,15 @@
 at 3072 x 3072. sd-scripts picks a bucket with the image's own aspect ratio at each size.
 The images of a phase change every epoch: over four epochs, each one is trained three
 times at 2560 and once at 3072.
+
+--schedule-by size keeps the same mixture but gives the higher resolutions to the largest
+originals of each group. A group is a folder, or what --schedule-group matches in file names.
 """
 import copy
 from fractions import Fraction
+from itertools import groupby
 import math
+from pathlib import Path
 import random
 import re
 
@@ -68,20 +73,65 @@ def expand(spec, entries):
 
 
 class Plan:
-    def __init__(self, text, epochs, seed):
+    def __init__(self, text, epochs, seed, by="turn", group=None):
         self.entries = parse(text)
         self.slots = cycle(self.entries)
         self.epochs, self.seed = epochs, seed
         self.text = ",".join(f"{size}:{weight}" for size, weight in self.entries)
+        self.by, self.pattern = by, re.compile(group) if group else None
+        if by == "size":
+            self.text += f" by size in {group or 'folders'}"
+        self.tables = {}
         self.items = []
         self.found = None
 
     def __len__(self):
         return len(self.items)
 
+    def _group(self, path):
+        folder, name = str(Path(path).parent), Path(path).stem
+        if self.pattern is None:
+            return folder
+        match = self.pattern.search(name)
+        if match is None:
+            raise ValueError(f"--schedule-group does not match {name!r}")
+        return folder, match.groups() or match[0]
+
+    def arrange(self, images):
+        """Take {path: (repeats, (width, height))} and fix which slots of the cycle each item uses."""
+        rng, paths = random.Random(self.seed), sorted(images)
+        rng.shuffle(paths)
+        groups = {}
+        if self.by == "size":
+            for path in paths:
+                groups.setdefault(self._group(path), []).append(path)
+            # Smallest first. The sort is stable, so equal sizes stay shuffled.
+            paths = [p for g in groups.values() for p in sorted(g, key=lambda p: math.prod(images[p][1]))]
+        self.items = [(path, k) for path in paths for k in range(images[path][0])]
+        self.groups, start = [], 0
+        for group in groups.values():
+            stop = start + sum(images[p][0] for p in group)
+            ties = [list(t) for _, t in groupby(range(start, stop), key=lambda i: math.prod(images[self.items[i][0]][1]))]
+            self.groups.append((start, stop, ties))
+            start = stop
+        self.tables = {}
+
     def entry(self, epoch, item):
-        # Consecutive items differ, so repeats of an image spread over resolutions too.
-        return self.slots[(item + epoch) % len(self.slots)]
+        if epoch not in self.tables:
+            # Consecutive items differ, so repeats of an image spread over resolutions too.
+            table = [self.slots[(i + epoch) % len(self.slots)] for i in range(len(self))]
+            for start, stop, ties in self.groups:
+                # Each group keeps its slots, in order of resolution. Equal sizes take turns.
+                ordered = sorted(table[start:stop], key=lambda e: self.entries[e][0])
+                ranked = [t[(k + epoch) % len(t)] for t in ties for k in range(len(t))]
+                for i, e in zip(ranked, ordered):
+                    table[i] = e
+            self.tables[epoch] = table
+        return self.tables[epoch][item]
+
+    def used(self, number):
+        """Images trained at this entry in any epoch."""
+        return {self.items[i][0] for epoch in range(self.epochs) for i in range(len(self)) if self.entry(epoch, i) == number}
 
     def phases(self, epoch, order):
         """Keep the shuffled order inside each phase. Phases follow the order of the entries."""
@@ -98,12 +148,10 @@ class Plan:
         for other in found[1:]:
             if {path: len(at) for path, at in other.items()} != counts:
                 raise ValueError("--schedule needs every image at every resolution. Remove skip_image_resolution")
-        paths = sorted(counts)
-        random.Random(self.seed).shuffle(paths)
-        self.items = [(path, k) for path in paths for k in range(counts[path])]
+        sizes = {info.absolute_path: info.image_size for d in self.parts[0] for info in group.datasets[d].image_data.values()}
+        self.arrange({path: (n, sizes[path]) for path, n in counts.items()})
         for number, part in enumerate(self.parts):
-            used = {self.items[i][0] for i in range(len(self)) for epoch in range(self.epochs)
-                    if self.entry(epoch, i) == number}
+            used = self.used(number)
             for d in part:
                 data = group.datasets[d].image_data
                 for key in [key for key, info in data.items() if info.absolute_path not in used]:
