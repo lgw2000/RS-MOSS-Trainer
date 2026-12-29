@@ -9,11 +9,25 @@ class MasterTransfers:
         if not 1 <= depth <= 6:
             raise ValueError("Expected 1 to 6 prefetched tensors")
         self.depth = depth
-        # Use a single allocation so the host allocator doesn't round up hundreds of buffers.
+        # The caching host allocator rounds every request up to a power of two
+        # (10.06 GiB would pin 16 GiB). Fill 1 GiB chunks and round only the tail.
         self.device = next(iter(params.values())).device
-        sizes = {name: p.numel() if raw else packed_bytes(p.numel()) for name, p in params.items()}
-        slab = torch.empty(sum(sizes.values()), dtype=torch.float32 if raw else torch.uint8, device="cpu", pin_memory=True)
-        self.host = dict(zip(sizes, slab.split(list(sizes.values())), strict=True))
+        dtype = torch.float32 if raw else torch.uint8
+        sizes = {name: 4*p.numel() if raw else packed_bytes(p.numel()) for name, p in params.items()}
+        limit = max(2**30, max(sizes.values()))
+        chunks = []
+        for name in sorted(sizes, key=sizes.get, reverse=True):
+            need = (sizes[name] + 63) // 64 * 64
+            chunk = next((c for c in chunks if c[0] + need <= limit), None)
+            if chunk is None:
+                chunks.append(chunk := [0, []])
+            chunk[1].append((name, chunk[0]))
+            chunk[0] += need
+        self.host = {}
+        for total, entries in chunks:
+            slab = torch.empty(total, dtype=torch.uint8, device="cpu", pin_memory=True)
+            for name, at in entries:
+                self.host[name] = slab[at:at + sizes[name]].view(dtype)
         if raw:
             self.host = {k: t.view(params[k].shape) for k, t in self.host.items()}
         self.outgoing = torch.cuda.Stream(device=self.device)

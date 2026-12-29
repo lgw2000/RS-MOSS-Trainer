@@ -56,7 +56,7 @@ source .venv/bin/activate
 export CUDA_VISIBLE_DEVICES=0
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export OMP_NUM_THREADS=3 MKL_NUM_THREADS=3
-export PYTORCH_ALLOC_CONF=expandable_segments:True
+export PYTORCH_ALLOC_CONF=expandable_segments:True,pinned_max_round_threshold_mb:32
 ```
 
 [데이터 설정 예시](../examples/dataset.toml)의 `image_dir`에 쓰기 가능한 이미지·캡션 폴더를 지정하세요. 파일 이름은 예를 들어 `a.png`, `a.txt`입니다. [모델 준비](https://github.com/kohya-ss/sd-scripts/blob/v0.12.2/docs/moss_image_train_network.md) 후 아래 경로를 실제 파일에 맞추세요.
@@ -157,7 +157,7 @@ python finetune/train.py "${inputs[@]}" "${fast[@]}" \
 
 자동 선택은 FP32 마스터와 예비 공간이 GPU에 들어가면 `resident`를 택합니다. 두 전송 방식이 모두 가능하면 시험 전송 중앙값이 무압축보다 5% 넘게 짧을 때 `split`을 선택하고, 그 외에는 `raw`를 사용합니다. 결과는 로그 첫 줄의 `routing.mode`에 남습니다.
 
-- `--master-reserve-mib` 기본값은 3,072, `--host-reserve-mib`는 4,096입니다. 자동 선택 시 저장·기울기 공간을 추가로 추산합니다. 수동 모드는 저장 실행에 가용 RAM 42,000 MiB 이상을 요구합니다. 전송을 겹치면 분할 경로에서 약 10 GiB가 고정 RAM으로 사용됩니다.
+- `--master-reserve-mib` 기본값은 3,072, `--host-reserve-mib`는 4,096입니다. 자동 선택 시 저장·기울기 공간을 추가로 추산합니다. 수동 모드는 가용 RAM 30,000 MiB 이상(`--deferred`는 42,000 MiB)을 요구합니다. 체크포인트는 텐서를 하나씩 써서 저장 중 추가 RAM이 1 GiB를 넘지 않습니다. 전송을 겹치면 분할 경로에서 약 10 GiB가 고정 RAM으로 사용됩니다.
 - 입력 길이, 다른 프로세스, 컨테이너 메모리 상한에 따라 OOM이 날 수 있습니다. 일부 파라미터가 이미 갱신된 상태에서 실패하면 마지막 정상 저장본으로 재시작하세요.
 - `--lr`은 Adafactor 상대 스텝의 상한입니다. 전역 기울기 클리핑, 기울기 누적, 다중 GPU, 양자화 DiT는 지원하지 않습니다.
 

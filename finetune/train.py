@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 import numpy as np
 import torch
 from safetensors import safe_open
-from safetensors.torch import save_file
+from checkpoint import save_stream
 from master_stream import StreamStep
 from batching import (BlockInputs, collate, draw_inputs, epoch_batches, input_reserve_mib,
                       make_buckets, split_checkpoints)
@@ -104,20 +105,12 @@ def digest(tensors):
     return h.hexdigest()
 
 
-def save_checked(path, tensors, meta):
-    if path.exists():
-        raise FileExistsError(path)
-    tmp = path.with_suffix(".partial")
-    save_file(tensors, tmp, metadata=meta)
-    with safe_open(tmp, framework="pt") as f:
-        if set(f.keys()) != set(tensors) or f.metadata() != meta:
-            raise ValueError("Checkpoint header mismatch")
-        for k, t in tensors.items():
-            other = f.get_tensor(k)
-            if (t.shape != other.shape or t.dtype != other.dtype or
-                    not torch.equal(t.reshape(-1).view(torch.uint8), other.reshape(-1).view(torch.uint8))):
-                raise ValueError(f"Checkpoint write mismatch: {k}")
-    tmp.rename(path)
+def export_specs(model):
+    for name, t in model.state_dict().items():
+        if name.endswith(".proj.q.weight"):
+            yield name.replace(".q.", ".qkv."), t.dtype, (3 * t.shape[0], *t.shape[1:])
+        elif not name.endswith((".proj.k.weight", ".proj.v.weight")):
+            yield name, t.dtype, t.shape
 
 
 def run(args):
@@ -168,7 +161,7 @@ def _run(args):
                         (free >> 20) - 1024)
     avail = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024
     # Auto checks the exact master footprint once the model is on device.
-    host_min = 42000 if args.deferred or args.save_state or not args.audit_only else 30000
+    host_min = 42000 if args.deferred else 30000
     if route == "auto":
         host_min = host_reserve
     if limit <= 0 or free < (limit + 512) * 2**20 or avail < host_min:
@@ -263,8 +256,9 @@ def _run(args):
         host_reserve += input_reserve_mib(shapes, max_tokens, batch_size, model.dim, count)
     if route == "auto" or offload:
         # CPU gradients are released before exporting an epoch. Budget the larger peak.
+        # Checkpoints are streamed with two tensors alive, up to FP32 each.
         elems = sum(p.numel() for p in model.parameters())
-        checkpoint = 0 if args.audit_only else elems * (4 if args.save_state else 2)
+        checkpoint = 0 if args.audit_only else 8 * max(p.numel() for p in model.parameters()) + 2**29
         gradients = 2 * elems if args.deferred else 0
         host_reserve += (max(checkpoint, gradients) + 2**20 - 1) // 2**20
         if route != "auto":
@@ -352,12 +346,13 @@ def train_epochs(args, model, stepper, cfg, data, bn, dev, record, buckets, upda
         if not args.audit_only:
             meta = {"epoch":str(epoch), "step":str(step)}
             path = args.output / f"moss-e{epoch:03}.safetensors"
-            save_checked(path, dict(export_state(model)), meta)
+            save_stream(path, export_specs(model), export_state(model), meta)
             if args.save_state:
-                state = dict(stepper.tensors())
-                state["rng"] = torch.cuda.get_rng_state(dev)
-                save_checked(path.with_suffix(".state.safetensors"), state, {**meta,"config":json.dumps(cfg)})
-                del state
+                rng = torch.cuda.get_rng_state(dev)
+                save_stream(path.with_suffix(".state.safetensors"),
+                            [*stepper.specs(), ("rng", rng.dtype, rng.shape)],
+                            chain(stepper.tensors(), [("rng", rng)]),
+                            {**meta, "config": json.dumps(cfg)})
             record(saved=str(path), verified=True)
     if args.audit_only:
         record(bf16_sha256=digest(export_state(model)), state_sha256=digest(stepper.tensors()))

@@ -117,6 +117,14 @@ class StreamStep:
         self.store.finish()
         self.seen.clear()
 
+    def specs(self):
+        """Names, dtypes and shapes of tensors(), without decoding a master."""
+        for name, p in self.params.items():
+            slot, opt = self.opts[name]
+            yield "master." + name, torch.float32, p.shape
+            for key, val in opt.state[slot].items():
+                yield f"{key}.{name}", val.dtype, val.shape
+
     def tensors(self):
         if self.seen:
             raise RuntimeError("Cannot export partial step")
@@ -140,7 +148,8 @@ class StreamStep:
             del local
             keys = ["row_var", "col_var"] if w.ndim > 1 else ["variance"]
             state = opt.state[slot]
-            state["step"] = f.get_tensor("step." + name)
+            # A view would keep the whole state file mapped until exit.
+            state["step"] = f.get_tensor("step." + name).clone()
             if state["step"].item() != step:
                 raise ValueError("Inconsistent optimizer step")
             for k in keys:
