@@ -26,6 +26,13 @@ class PairedEval(unittest.TestCase):
         # A shift far below the spread between images is still found.
         worse = compare(a.tolist(), (a + noise + .003).tolist(), 2000)
         self.assertTrue(worse["clear"] and worse["low"] > 0)
+        self.assertEqual(worse["worse"] + worse["better"], 40)
+        self.assertGreater(worse["worse"], 30)
+        # A better mean can hide images that got worse.
+        mixed = a.clone()
+        mixed[:30] -= .01
+        mixed[30:] += .02
+        self.assertEqual([compare(a.tolist(), mixed.tolist(), 500)[k] for k in ("better", "worse")], [30, 10])
         with self.assertRaises(ValueError):
             compare([[1.]], [[float("nan")]])
 

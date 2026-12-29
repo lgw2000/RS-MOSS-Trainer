@@ -33,8 +33,6 @@ class MatrixBank:
         self.fuse_pack = graph.projection.request in ('linear8-pack', 'linear8-dense')
         self.calibrate = self.fuse_pack or graph.projection.request == 'linear8-cal'
         self.nv4 = graph.projection.request == 'linear8-dense' and os.getenv('RS_NVFP4_DX') == '1'
-        # Opt-in: changes the results of the already lossy NVFP4 dX.
-        self.search = [] if self.nv4 and os.getenv('RS_NVFP4_DX_SEARCH') == '1' else None
         self.gains = {}
         self.profile = [] if os.getenv("RS_PROFILE_MM") == "1" else None
 
@@ -99,7 +97,7 @@ class MatrixBank:
                     x = (gpu.T if self.ada_fp8 else gpu.T.contiguous()) if reverse else gpu
                     if reverse and self.nv4:
                         from . import nvfp4
-                        encoded, tensor_scale = nvfp4.encode(x, self.bad, search=self.search)
+                        encoded, tensor_scale = nvfp4.encode(x, self.bad)
                         size = x.numel()*9//16
                         if streamed:
                             pos = offset//33*18
@@ -159,10 +157,6 @@ class MatrixBank:
         if bool(self.bad) or len(self.source) != 504:
             raise ValueError('invalid FP8 bank')
         self.graph.weights.residency = self
-        if self.search:
-            before, after = (sum(v) for v in zip(*self.search))
-            print(f'NVFP4 dX scale search: emulated weight error energy -{1-after/max(before,1e-30):.1%} '
-                  f'over {len(self.search)} matrices', flush=True)
         print('Prepared MXFP8 forward + NVFP4 dX' if self.nv4 else 'Prepared Ada FP8 operands' if self.ada_fp8 else 'Prepared MXFP8 operands', len(self.source), flush=True)
 
     def submit(self, key, dst_flat, src_flat, gate_event=None):

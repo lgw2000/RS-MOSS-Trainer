@@ -78,7 +78,8 @@ def compare(reference, candidate, resamples=20_000, seed=0):
     low, high = means.quantile(torch.tensor([.025, .975], dtype=torch.float64)).tolist()
     return {"reference": a.mean().item(), "candidate": b.mean().item(), "difference": d.mean().item(),
             "percent": 100 * d.mean().item() / a.mean().item(), "low": low, "high": high,
-            "images": len(d), "clear": low > 0 or high < 0}
+            "images": len(d), "worse": int((d > 0).sum()), "better": int((d < 0).sum()),
+            "clear": low > 0 or high < 0}
 
 
 def by_level(reference, candidate, resamples=5_000, seed=0):
