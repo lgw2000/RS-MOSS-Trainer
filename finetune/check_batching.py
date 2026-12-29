@@ -3,7 +3,7 @@ import unittest
 import sys
 from pathlib import Path
 import torch
-from batching import collate, draw_inputs, epoch_batches, input_reserve_mib, make_buckets, split_checkpoints
+from batching import collate, draw_inputs, epoch_batches, input_reserve_mib, make_buckets, split_checkpoints, stratified_sigmas
 
 
 class TestBatches(unittest.TestCase):
@@ -50,6 +50,19 @@ class TestBatches(unittest.TestCase):
             changed = model(x,t,c,mask)
             self.assertTrue(torch.equal(observed[0][[0,2,3]], changed[[0,2,3]]))
             self.assertFalse(torch.equal(observed[0][1], changed[1]))
+
+    def test_stratified_sigma(self):
+        s = stratified_sigmas(23, 5, 9)
+        self.assertTrue(torch.equal(s, stratified_sigmas(23, 5, 9)))
+        self.assertFalse(torch.equal(s, stratified_sigmas(23, 5, 10)))
+        bins = (torch.special.ndtr(s.double().logit()) * 5).floor().int().tolist()
+        for i in range(0, 20, 5):
+            self.assertEqual(sorted(bins[i:i+5]), list(range(5)))
+        self.assertEqual(len(set(bins[20:])), 3)
+        # Same distribution as the default draw.
+        z = stratified_sigmas(100_000, 10, 1).double().logit()
+        self.assertLess(abs(z.mean().item()), .01)
+        self.assertLess(abs(z.std().item() - 1), .01)
 
     def test_order_and_tail(self):
         data = [(torch.empty(1, 32, 2, n), None, None) for n in [4, 6, 4, 6, 4, 4, 6, 6, 4]]

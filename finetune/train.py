@@ -17,7 +17,7 @@ from safetensors import safe_open
 from checkpoint import save_stream
 from master_stream import StreamStep
 from batching import (BlockInputs, collate, draw_inputs, epoch_batches, input_reserve_mib,
-                      make_buckets, split_checkpoints)
+                      make_buckets, split_checkpoints, stratified_sigmas)
 
 ROOT = Path(__file__).resolve().parents[1]
 SD = ROOT / ".runtime" / "accelerated"
@@ -196,6 +196,8 @@ def _run(args):
         cfg["offload_inputs"] = True
     if getattr(args, "split_checkpoints", False):
         cfg["split_checkpoints"] = True
+    if getattr(args, "stratified_sigma", None):
+        cfg["stratified_sigma"] = args.stratified_sigma
     with safe_open(args.vae, framework="pt") as f:
         bn = [f.get_tensor("bn.running_" + k).float().to(dev) for k in ("mean", "var")]
     args.output = args.output.resolve()
@@ -301,6 +303,9 @@ def train_epochs(args, model, stepper, cfg, data, bn, dev, record, buckets, upda
            initial_epoch=start, train_layers=len(model.layers))
     for epoch in range(start + 1, args.epochs + 1):
         batches = epoch_batches(buckets, cfg.get("batch_size", 1), args.seed + epoch)
+        if window := cfg.get("stratified_sigma"):
+            # Seeded per epoch, so an epoch-boundary resume draws the same values.
+            levels = iter(stratified_sigmas(len(data), window, args.seed * 1_000_003 + epoch).to(dev).split(1))
         for i, indices in enumerate(batches, 1):
             step = (epoch - 1) * updates + i
             torch.cuda.synchronize()
@@ -309,6 +314,8 @@ def train_epochs(args, model, stepper, cfg, data, bn, dev, record, buckets, upda
             z, ctx, mask = (x.to(dev) for x in collate([load_example(data[j]) for j in indices]))
             x = normalize_latents(patchify_latents(z), *bn)
             noise, sigma = draw_inputs(x)
+            if window:
+                sigma = torch.cat([next(levels) for _ in indices])
             scale = sigma.view(-1, 1, 1, 1)
             noisy = (1 - scale) * x + scale * noise
             if cfg.get("offload_inputs") or cfg.get("compress_inputs"):
@@ -393,6 +400,8 @@ if __name__ == "__main__":
                         help="Host RAM kept beyond offloaded masters in auto mode")
     parser.add_argument("--split", action="store_true", help="Store low bits + rounding carry for large FP32 masters")
     parser.add_argument("--deferred", action="store_true", help="Control: retain all gradients on CPU until backward completes")
+    parser.add_argument("--stratified-sigma", type=int, metavar="N",
+                        help="Experimental: visit N equally likely noise levels once per N images. Changes the training result")
     parser.add_argument("--audit-only", action="store_true", help="Discard weights after hashing model and optimizer")
     parser.add_argument("--steps", type=int, help="Step cap for audit only (default 2)")
     parser.add_argument("--save-state", action="store_true")
@@ -429,6 +438,8 @@ if __name__ == "__main__":
         args.steps = 2
     if not (0 < args.lr <= 1 and args.epochs > 0 and args.steps > 0 and (args.limit_mib is None or args.limit_mib > 0)):
         parser.error("Invalid lr, epochs, steps or memory limit")
+    if args.stratified_sigma is not None and args.stratified_sigma < 2:
+        parser.error("--stratified-sigma needs at least two levels")
     if args.audit_only and (args.save_state or args.resume):
         parser.error("Audit is a fresh run without checkpoints")
     os.umask(0o077)

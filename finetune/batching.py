@@ -52,6 +52,15 @@ def collate(samples):
     return torch.cat(zs), pad(ctxs), pad(masks)
 
 
+def stratified_sigmas(images, window, seed):
+    """Experimental: one sigma per image of an epoch, each quantile bin of the
+    usual sigmoid(N(0, 1)) once per window. The marginal distribution is unchanged."""
+    rng = torch.Generator().manual_seed(seed)
+    bins = torch.cat([torch.randperm(window, generator=rng) for _ in range(-(-images // window))])[:images]
+    u = (bins + torch.rand(images, generator=rng, dtype=torch.float64)) / window
+    return torch.special.ndtri(u.clamp(1e-9, 1 - 1e-9)).sigmoid().float()
+
+
 def draw_inputs(x):
     # Keep the exact alternating noise / timestep draws of the single-image path.
     if len(x) == 1:
