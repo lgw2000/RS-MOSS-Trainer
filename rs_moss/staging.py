@@ -20,7 +20,7 @@ class Store:
     max_rows = 4608
     width = 16384
 
-    def __init__(self, device, hits, mode):
+    def __init__(self, device, hits, mode, groups=None):
         if mode not in ('host', 'qkv'):
             raise ValueError(mode)
         self.device, self.hits = device, hits
@@ -35,7 +35,8 @@ class Store:
         self.pool = []
         cap = self.max_rows * sum(self.widths)
         # Amortize the host allocator's power-of-two rounding across blocks.
-        for count in ((18, 18, 4, 1) if mode == "qkv" else (27, 13, 1)):
+        # Exact sizes are used with pinned_max_round_threshold_mb (see train.py).
+        for count in groups or ((18, 18, 4, 1) if mode == "qkv" else (27, 13, 1)):
             if available() < (10 << 30) + (1 << (count * cap * 2 - 1).bit_length()):
                 raise MemoryError("too little available memory for another pinned block")
             self.pool.extend(torch.empty((count, cap), dtype=torch.bfloat16,
@@ -70,13 +71,16 @@ class Store:
         if self.target is not None or self.part != len(self.widths) or (i < self.blocks-1 and i not in self.active):
             raise RuntimeError("the FFN result was not packed")
 
+    def check(self, t):
+        if not (t.dtype == torch.bfloat16 and t.ndim == 2 and t.size(1) == self.widths[self.part]
+                and t.is_contiguous() and t.is_cuda and t.size(0) == self.rows):
+            raise ValueError("expected contiguous BF16 block output")
+
     def pack(self, i, t):
         if self.target is None or t.data_ptr() != self.target:
             return t.detach()
         self.target = None
-        if not (t.dtype == torch.bfloat16 and t.ndim == 2 and t.size(1) == self.widths[self.part]
-                and t.is_contiguous() and t.is_cuda and t.size(0) == self.rows):
-            raise ValueError("expected contiguous BF16 block output")
+        self.check(t)
         self.part += 1
         if i == self.blocks-1:
             # Keep the last result on GPU to start backward immediately.
@@ -138,7 +142,8 @@ class Store:
         ready, device = self.active[i]
         if not device.is_cuda or torch.cuda.current_stream(self.device) != self.main:
             raise RuntimeError("missing prefetch")
-        self.main.wait_event(ready)
+        if ready is not None:
+            self.main.wait_event(ready)
         if stop == device.numel():
             self.active.pop(i)
             self.hits['up_reused'] += 1

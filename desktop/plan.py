@@ -182,7 +182,7 @@ class Job:
         env.pop("PYTHONPATH", None)
         env.pop("PYTHONHOME", None)
         if sys.platform == "linux" and self.profile in ("full", "blackwell_pack", "blackwell_dense"):
-            env.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+            env.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True,pinned_max_round_threshold_mb:64")
         if self.cwd == UHD:
             env.update(MOSS_LIMIT=str(self.limit), MOSS_SWAP="32" if self.profile == "stock" else "18")
         if self.profile in ("ada", "blackwell", "blackwell_pack", "blackwell_dense"):

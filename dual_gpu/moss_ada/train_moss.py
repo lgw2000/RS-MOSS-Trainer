@@ -19,7 +19,7 @@ def main():
         if key.startswith('MOSS_'):
             del os.environ[key]
     os.environ.pop('PYTORCH_CUDA_ALLOC_CONF', None)
-    os.environ.update(PYTORCH_ALLOC_CONF='expandable_segments:True',
+    os.environ.update(PYTORCH_ALLOC_CONF='expandable_segments:True,pinned_max_round_threshold_mb:64',
                       CUBLAS_WORKSPACE_CONFIG=':4096:8', MOSS_LIMIT=str(LIMIT_MIB))
     if not __debug__ or int(os.getenv('WORLD_SIZE', '1')) != 1:
         raise SystemExit('MOSS Ada·Blackwell 부스트는 최적화 플래그(-O)가 없는 단일 프로세스에서 실행하세요.')

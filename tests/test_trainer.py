@@ -3,9 +3,11 @@
 import io
 from contextlib import redirect_stderr
 import json
+import random
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import train
 from compare import compare
@@ -56,6 +58,58 @@ class TrainerTests(unittest.TestCase):
             (Path(tmp) / "train_state.json").write_text('{"current_epoch":2, "current_step":13}')
             with self.assertRaises(ValueError):
                 train.command(args("boost", "--resume", tmp, "--epochs", "3"))
+
+    def test_resumed_order(self):
+        # Mimics sd-scripts: the shuffle is cumulative and advances in the
+        # collator, after the first item of the epoch was fetched.
+        class Dataset:
+            def __init__(self):
+                self.order, self.epoch = list(range(8)), 0
+                self.shuffle()
+
+            def shuffle(self):
+                random.seed(42 + self.epoch)
+                random.shuffle(self.order)
+
+            def set_current_epoch(self, epoch):
+                while self.epoch < epoch:
+                    self.epoch += 1
+                    self.shuffle()
+
+            def run(self, epoch):
+                seen = []
+                for i in range(8):
+                    seen.append(self.order[i])
+                    self.set_current_epoch(epoch)
+                return seen
+
+        full = Dataset()
+        epochs = [full.run(epoch) for epoch in range(1, 5)]
+        for done in (1, 2, 3):
+            resumed = Dataset()
+            before = random.getstate()
+            train.restore_epoch_order(resumed, done)
+            self.assertEqual(random.getstate(), before)
+            self.assertEqual([resumed.run(e) for e in range(done + 1, 5)], epochs[done:])
+
+    def test_longest_input(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("Requires NumPy")
+        with tempfile.TemporaryDirectory() as tmp:
+            images = {}
+            for name, reso, text in (("a", (1024, 1024), 15), ("b", (768, 768), 257)):
+                path = Path(tmp) / f"{name}.npz"
+                np.savez(path, attn_mask_0=np.ones(text), attn_mask_1=np.ones(3), uncond_mask=np.ones(9))
+                images[name] = SimpleNamespace(
+                    bucket_reso=reso, text_encoder_outputs_npz=str(path), absolute_path=name + ".png"
+                )
+            group = SimpleNamespace(datasets=[SimpleNamespace(image_data=images)])
+            self.assertEqual(train.longest_input(group), 4111)
+            images["b"].bucket_reso = (1024, 1024)
+            with self.assertRaisesRegex(SystemExit, "b.png needs 4353 tokens"):
+                train.longest_input(group)
 
     def test_dataset(self):
         with tempfile.TemporaryDirectory() as tmp:

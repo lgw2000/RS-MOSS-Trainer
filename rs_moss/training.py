@@ -54,7 +54,7 @@ def make_sdpa(hits,mode=3):
                     _aligned_native(dy.resolve_neg().contiguous()),q,k,v,out,lse,cq,ck,mq,mk,0.,False,seed,offset,scale=scale)
             res=kernel(q,k,v,dy,out,lse,mode)
             hits['split_bwd']+=1
-            if kernel.config is not None:
+            if kernel.config is not None and len(kernel.config) == 9:
                 hits['shared_bwd']+=1
                 if kernel.inline:
                     hits["inline_bwd"]+=1

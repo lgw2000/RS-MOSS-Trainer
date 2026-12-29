@@ -25,7 +25,7 @@ class Waves:
             props = triton.runtime.driver.active.utils.get_device_properties(index)
             self.shared = props["max_shared_mem"]
             self.splits = partitions(dev.major,dev.multi_processor_count,self.shared)
-            self.config = SHARED if self.splits == 2 else None
+            self.config = SHARED if self.splits == 2 else (128, 8, 2)
             self.mod=ct.CDLL(str(here/'build'/'kv.so'))
             info = (ct.c_int*4)()
             self.mod.setup.argtypes=[ct.POINTER(ct.c_int)]

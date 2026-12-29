@@ -73,7 +73,7 @@ def _qualify(kernel):
 
 
 def select(hits):
-    """Try shared dS, portable6, then native. Do not suppress CUDA stream faults."""
+    """Try the tuned tile (shared dS or a wide dQ), portable6, then native. Do not suppress CUDA stream faults."""
     began=perf_counter()
     try:
         if not torch.are_deterministic_algorithms_enabled() or not torch.cuda.is_available():
@@ -94,7 +94,7 @@ def select(hits):
                 except (Unsupported, TritonError, torch.cuda.OutOfMemoryError) as exc:
                     # Leave the exception handler before retrying to release
                     # references to the failed probe's tensors and traceback.
-                    hits["shared_rejected"] = str(exc)
+                    hits["tuned_rejected"] = str(exc)
                     kernel.config = None
             if kernel.config is None:
                 measurements = _qualify(kernel)
@@ -103,7 +103,7 @@ def select(hits):
             # A compilation/resource rejection can be handled before training.
             # CUDA faults (RuntimeError) still propagate to the caller.
             raise Unsupported(f"Triton preflight: {exc}") from exc
-        if kernel.config is not None:
+        if kernel.config is not None and len(kernel.config) == 9:
             hits["shared_heads"]=kernel.config[0]
             hits["inline_splits"]=int(kernel.inline)
         hits['dq_splits']=kernel.splits

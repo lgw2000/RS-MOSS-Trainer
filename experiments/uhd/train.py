@@ -5,6 +5,7 @@ import json
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import random
 import sys
 import tomllib
 from bootstrap import COMMIT, RUNTIME
@@ -109,6 +110,16 @@ def record_cumulative_step(offset, output_dir):
     path.write_text(json.dumps(state))
 
 
+def restore_epoch_order(dataset, completed):
+    # Each epoch reshuffles the previous order in place, and the first item of an
+    # epoch is fetched before that. Replay the completed epochs before resuming.
+    state = random.getstate()
+    try:
+        dataset.set_current_epoch(completed)
+    finally:
+        random.setstate(state)
+
+
 def command(a):
     cmd = [
         "--pretrained_model_name_or_path",
@@ -203,7 +214,7 @@ def main():
     if os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8") not in (":4096:8", ":16:8"):
         raise SystemExit("Use CUBLAS_WORKSPACE_CONFIG=:4096:8")
     if sys.platform == "linux":
-        os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+        os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True,pinned_max_round_threshold_mb:64")
     import torch
 
     if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
@@ -283,6 +294,8 @@ def main():
         def assert_extra_args(self, args, train_dataset_group, val_dataset_group):
             if val_dataset_group is not None:
                 raise ValueError("Validation datasets are unsupported in this profile")
+            if resumed_steps:
+                restore_epoch_order(train_dataset_group, args.initial_epoch - 1)
             return super().assert_extra_args(args, train_dataset_group, val_dataset_group)
 
         def on_step_start(

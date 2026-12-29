@@ -5,6 +5,7 @@ import json
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import random
 import sys
 import tomllib
 from bootstrap import COMMIT, RUNTIME
@@ -86,6 +87,40 @@ def record_cumulative_step(offset, output_dir):
     state = json.loads(path.read_text())
     state["current_step"] += offset
     path.write_text(json.dumps(state))
+
+
+def restore_epoch_order(dataset, completed):
+    # Each epoch reshuffles the previous order in place, and the first item of an
+    # epoch is fetched before that. Replay the completed epochs before resuming.
+    state = random.getstate()
+    try:
+        dataset.set_current_epoch(completed)
+    finally:
+        random.setstate(state)
+
+
+def longest_input(group, limit=4352):
+    """Longest image + caption in tokens, read from the caches before step 1."""
+    import numpy as np
+
+    longest = 0
+    for dataset in group.datasets:
+        for info in dataset.image_data.values():
+            width, height = info.bucket_reso
+            with np.load(info.text_encoder_outputs_npz) as cache:
+                text = max(
+                    cache[key].size
+                    for key in cache.files
+                    if key.startswith(("attn_mask", "uncond_mask"))
+                )
+            rows = (width // 16) * (height // 16) + text
+            if rows > limit:
+                raise SystemExit(
+                    f"{info.absolute_path} needs {rows} tokens with its caption. "
+                    f"Boost supports {limit}. Shorten the caption or use a smaller bucket."
+                )
+            longest = max(longest, rows)
+    return longest
 
 
 def command(a):
@@ -174,7 +209,11 @@ def main():
             raise SystemExit(f"Missing path {item}")
     if os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8") not in (":4096:8", ":16:8"):
         raise SystemExit("Use CUBLAS_WORKSPACE_CONFIG=:4096:8")
-    os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+    # Large pinned buffers live for the whole run. Skip the host allocator's
+    # power-of-two rounding for them.
+    os.environ.setdefault(
+        "PYTORCH_ALLOC_CONF", "expandable_segments:True,pinned_max_round_threshold_mb:64"
+    )
     import torch
 
     if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
@@ -216,6 +255,9 @@ def main():
         def assert_extra_args(self, args, train_dataset_group, val_dataset_group):
             if val_dataset_group is not None:
                 raise ValueError("Validation datasets are unsupported in this profile")
+            if resumed_steps:
+                restore_epoch_order(train_dataset_group, args.initial_epoch - 1)
+            self.train_group = train_dataset_group
             return super().assert_extra_args(args, train_dataset_group, val_dataset_group)
 
         def on_step_start(
@@ -241,7 +283,11 @@ def main():
                 from rs_moss.runtime import activate
 
                 self.cycle = stack.enter_context(
-                    activate(accelerator.unwrap_model(unet), split=not a.native_backward)
+                    activate(
+                        accelerator.unwrap_model(unet),
+                        split=not a.native_backward,
+                        rows=longest_input(self.train_group),
+                    )
                 )
 
         def sample_images(self, accelerator, args, epoch, global_step, *rest, **kw):

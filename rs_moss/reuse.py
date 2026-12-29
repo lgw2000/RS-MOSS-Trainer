@@ -6,11 +6,18 @@ from .staging import Store
 
 class Reuse(Store):
     max_rows = 4352
+    # The three H2D slots are idle during forward. Blocks 38-40 are the first
+    # ones backward needs, so park them there and skip their PCIe round trip.
+    parked = 38
 
-    def __init__(self, device, hits, mode):
+    def __init__(self, device, hits, mode, rows=None):
         if mode != "host":
             raise ValueError(mode)
-        super().__init__(device, hits, "qkv")
+        if rows is not None:
+            if not 0 < rows <= self.max_rows:
+                raise ValueError("unexpected input length")
+            self.max_rows = rows
+        super().__init__(device, hits, "qkv", groups=(19, 19))
         self.slots.append(torch.empty_like(self.slots[0]))
         self.held = []
         self.sent_bytes = self.returned_bytes = self.returns = 0
@@ -26,7 +33,7 @@ class Reuse(Store):
         ):
             raise RuntimeError("Incomplete forward/backward transfer cycle")
         if (
-            self.returns != self.blocks - 1
+            self.returns != self.parked
             or self.sent_bytes == 0
             or self.sent_bytes != self.returned_bytes
         ):
@@ -44,15 +51,30 @@ class Reuse(Store):
         # Several copies may be in flight. Wait only when the next block
         # needs to recycle a source, never between Q, K and V in one block.
         self.pending = None
-        if i < self.blocks - 1 and self.part == len(self.widths) - 1 and self.held:
+        if self.part == len(self.widths) - 1 and self.held:
             self.main.wait_event(self.held[-1][0])
             self.held.clear()
+        if self.parked <= i < self.blocks - 1:
+            return self.park(i, t)
         result = super().pack(i, t)
-        if i < self.blocks - 1:
+        if i < self.parked:
             self.sent_bytes += t.nbytes
-        if self.pending:
             self.held.append(self.pending)
         return result
+
+    def park(self, i, t):
+        self.check(t)
+        self.target = None
+        self.part += 1
+        start = self.offset
+        self.offset += t.numel()
+        # The slot's last reader ran on this stream in the previous backward.
+        slot = self.slots[i % 3]
+        slot[start : self.offset].view_as(t).copy_(t.detach())
+        if self.part == len(self.widths):
+            self.active[i] = (None, slot[: self.offset])
+        self.hits["parked"] += 1
+        return i, start, self.offset, t.shape
 
     def fetch(self, j):
         written, cpu = self.active[j]
@@ -69,18 +91,17 @@ class Reuse(Store):
     def finish(self, i, y):
         self.forward_index += 1
         if i == self.blocks - 1:
-            self.main.wait_event(self.held[-1][0])
+            if self.held:
+                raise RuntimeError("activation source was not released")
             self.pending = None
-            self.held.clear()
             self.next_backward = i
 
         def prefetch(grad):
             if i != self.next_backward or self.main != torch.cuda.current_stream(self.device):
                 raise RuntimeError("unexpected backward order/stream")
             self.next_backward -= 1
-            if i == self.blocks - 1:
-                self.fetch(i - 1)
-            if i >= 2:
+            # Block i+1 has finished with this slot.
+            if 0 <= i - 2 < self.parked:
                 self.fetch(i - 2)
             if i == 0:
                 self.forward_index = 0

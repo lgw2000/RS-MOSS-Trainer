@@ -7,7 +7,7 @@ from .reuse import Reuse
 
 
 @contextmanager
-def activate(model, *, split):
+def activate(model, *, split, rows=Reuse.max_rows):
     off = model.offloader
     if (
         not off.use_pinned_memory
@@ -24,7 +24,7 @@ def activate(model, *, split):
 
         def factory(*args):
             nonlocal store
-            store = Reuse(*args)
+            store = Reuse(*args, rows=rows)
             return store
 
         hits = stack.enter_context(replay.run(model, factory))
