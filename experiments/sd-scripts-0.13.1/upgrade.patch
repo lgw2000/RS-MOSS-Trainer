@@ -1,0 +1,1470 @@
+diff --git a/NOTICE b/NOTICE
+index 9abc7b5..bd2ebb1 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -4,7 +4,7 @@ Copyright 2026 RS MOSS Trainer contributors
+ RS code and modifications are licensed under Apache-2.0. See LICENSE.
+ 
+ moss.patch modifies the MOSS training entry point and model from
+-kohya-ss/sd-scripts v0.12.2, including its OpenMOSS-derived implementation.
++kohya-ss/sd-scripts v0.13.1, including its OpenMOSS-derived implementation.
+ Upstream copyright and notices are retained in the installed sources.
+ See licenses/sd-scripts.md and https://github.com/kohya-ss/sd-scripts
+ 
+diff --git a/README.ko.md b/README.ko.md
+index 30f91a5..f4b6000 100644
+--- a/README.ko.md
++++ b/README.ko.md
+@@ -27,7 +27,7 @@ Linux에서 순정 LoRA, Ada Boost, Blackwell Boost, 전체 DiT 캐시 생성과
+ | 전체 파인튜닝 · 실험판 | [실행과 재개 · MXFP8 Dense 및 무손실 압축](finetune/README.md) · [50스텝 검증](benchmarks/ft50/README.md) | 독립 BF16 DiT |
+ | 다른 학습기에 FP32 마스터 전송 적용 | [master_stream API](finetune/master_stream/README.md) | Python 모듈 |
+ 
+-기본 LoRA와 전체 파인튜닝은 루트의 `bootstrap.py`로 설치합니다. [sd-scripts v0.12.2](https://github.com/kohya-ss/sd-scripts/tree/11d8cedd0c67b93a10f8b2d75f43554f6f12c794)와 RS 패치본을 각각 준비합니다. Ada·Blackwell·UHD LoRA는 `experiments/uhd/`에서 별도로 설치합니다.
++기본 LoRA와 전체 파인튜닝은 루트의 `bootstrap.py`로 설치합니다. [sd-scripts v0.13.1](https://github.com/kohya-ss/sd-scripts/tree/88ff6b5391e89822d0463df8769591273d0d28b1)와 RS 패치본을 각각 준비합니다. Ada·Blackwell·UHD LoRA는 `experiments/uhd/`에서 별도로 설치합니다.
+ 
+ ## 전체 파인튜닝 · RTX 5060 Ti 16GB
+ 
+diff --git a/README.md b/README.md
+index 610bce7..aa2b591 100644
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,7 @@ The report compares five prompts across the base model and the epoch 5 and 10 ch
+ | Fine-tune the full DiT (experimental) | [Training, resuming, MXFP8 Dense and lossless compression](finetune/README.md) · [50-step validation](benchmarks/ft50/README.md) | Standalone BF16 DiT |
+ | Stream FP32 master weights in another trainer | [master_stream API](finetune/master_stream/README.md) | Python module |
+ 
+-For standard LoRA and full fine-tuning, run `bootstrap.py` from the repository root. It sets up separate copies of [stock sd-scripts v0.12.2](https://github.com/kohya-ss/sd-scripts/tree/11d8cedd0c67b93a10f8b2d75f43554f6f12c794) and the RS-patched version. Install the Ada, Blackwell, and UHD LoRA profiles separately under `experiments/uhd/`.
++For standard LoRA and full fine-tuning, run `bootstrap.py` from the repository root. It sets up separate copies of [stock sd-scripts v0.13.1](https://github.com/kohya-ss/sd-scripts/tree/88ff6b5391e89822d0463df8769591273d0d28b1) and the RS-patched version. Install the Ada, Blackwell, and UHD LoRA profiles separately under `experiments/uhd/`.
+ 
+ ## Full fine-tuning · RTX 5060 Ti 16 GB
+ 
+diff --git a/bootstrap.py b/bootstrap.py
+index 4d75235..a725a27 100644
+--- a/bootstrap.py
++++ b/bootstrap.py
+@@ -8,7 +8,7 @@ import tempfile
+ 
+ ROOT = Path(__file__).resolve().parent
+ RUNTIME = ROOT / ".runtime"
+-COMMIT = "11d8cedd0c67b93a10f8b2d75f43554f6f12c794"
++COMMIT = "88ff6b5391e89822d0463df8769591273d0d28b1"
+ REMOTE = "https://github.com/kohya-ss/sd-scripts.git"
+ 
+ 
+@@ -27,7 +27,7 @@ def configure(source):
+                 "--depth=1",
+                 "--no-local",
+                 "--branch",
+-                "v0.12.2",
++                "v0.13.1",
+                 source,
+                 str(base),
+             ],
+diff --git a/docs/desktop.md b/docs/desktop.md
+index 275df88..7fc32a0 100644
+--- a/docs/desktop.md
++++ b/docs/desktop.md
+@@ -76,7 +76,7 @@ Pop-Location
+ 
+ ![Blackwell 학습 설정과 예시 로그](desktop.png)
+ 
+-화면의 수치는 기능 설명을 위한 예시입니다. [모델 파일 준비](https://github.com/kohya-ss/sd-scripts/blob/v0.12.2/docs/moss_image_train_network.md) 후 아래 순서로 진행하세요.
++화면의 수치는 기능 설명을 위한 예시입니다. [모델 파일 준비](https://github.com/kohya-ss/sd-scripts/blob/v0.13.1/docs/moss_image_train_network.md) 후 아래 순서로 진행하세요.
+ 
+ 1. 프로필과 GPU를 선택하세요. GPU 목록을 읽지 못하면 번호나 UUID 하나를 입력합니다.
+ 2. 이미지와 같은 이름의 캡션(.txt)이 바로 들어 있는 쓰기 가능한 폴더를 선택합니다. MOSS Native JSON은 한 줄로 저장합니다. 캐시는 이미지 옆에 기록됩니다. 이미지·캡션·인코더가 바뀌면 기존 캐시와 분리하세요.
+diff --git a/docs/guide.md b/docs/guide.md
+index efd8e74..449878d 100644
+--- a/docs/guide.md
++++ b/docs/guide.md
+@@ -38,7 +38,7 @@ python -m rs_moss.preflight
+ 
+ ## 학습
+ 
+-[모델 준비 안내](https://github.com/kohya-ss/sd-scripts/blob/v0.12.2/docs/moss_image_train_network.md)에 따라 모델을 준비하세요. [데이터 설정](../examples/dataset.toml)의 `image_dir`에 쓰기 가능한 이미지·캡션 폴더를 지정하세요. 캐시는 해당 폴더에 기록합니다. 토크나이저는 로컬 폴더를 지정하거나 `--tokenizer`를 생략해 자동 다운로드합니다.
++[모델 준비 안내](https://github.com/kohya-ss/sd-scripts/blob/v0.13.1/docs/moss_image_train_network.md)에 따라 모델을 준비하세요. [데이터 설정](../examples/dataset.toml)의 `image_dir`에 쓰기 가능한 이미지·캡션 폴더를 지정하세요. 캐시는 해당 폴더에 기록합니다. 토크나이저는 로컬 폴더를 지정하거나 `--tokenizer`를 생략해 자동 다운로드합니다.
+ 
+ ```bash
+ inputs=(
+diff --git a/dual_gpu/README.md b/dual_gpu/README.md
+index 0cb2a5c..8f2a700 100644
+--- a/dual_gpu/README.md
++++ b/dual_gpu/README.md
+@@ -34,7 +34,7 @@ python anima_boost/build_kernel.py
+ python anima_boost/build_kernel.py --stream
+ ```
+ 
+-Bootstrap verifies sd-scripts v0.12.2 and applies separate patches in
++Bootstrap verifies sd-scripts v0.13.1 and applies separate patches in
+ `.runtime/moss` and `.runtime/anima`. Use `python bootstrap.py --local /path/to/sd-scripts`
+ with a Git clone containing that tag. The builders fetch pinned FlashAttention
+ sources. The launcher sets HF_HUB_OFFLINE=1, so provision tokenizer and config
+diff --git a/dual_gpu/anima.patch b/dual_gpu/anima.patch
+index ce701fe..95058cb 100644
+--- a/dual_gpu/anima.patch
++++ b/dual_gpu/anima.patch
+@@ -1,8 +1,6 @@
+-diff --git a/anima_train_network.py b/anima_train_network.py
+-index d2d7a28..db46bf8 100644
+ --- a/anima_train_network.py
+ +++ b/anima_train_network.py
+-@@ -307,8 +307,14 @@ class AnimaNetworkTrainer(train_network.NetworkTrainer):
++@@ -310,8 +310,14 @@ class AnimaNetworkTrainer(train_network.NetworkTrainer):
+          )
+          timesteps = timesteps / 1000.0  # scale to [0, 1] range. timesteps is float32
+  
+@@ -19,7 +17,7 @@ index d2d7a28..db46bf8 100644
+              noisy_model_input.requires_grad_(True)
+              for t in text_encoder_conds:
+                  if t is not None and t.dtype.is_floating_point:
+-@@ -447,6 +453,24 @@ class AnimaNetworkTrainer(train_network.NetworkTrainer):
++@@ -454,6 +460,26 @@ class AnimaNetworkTrainer(train_network.NetworkTrainer):
+          # CUDA perf switches are independent of torch.compile; apply whenever requested.
+          compile_utils.apply_cuda_optimizations(args)
+  
+@@ -33,6 +31,8 @@ index d2d7a28..db46bf8 100644
+ +        if checkpoint_blocks is not None:
+ +            if not args.gradient_checkpointing:
+ +                raise ValueError("--gradient_checkpointing_blocks requires --gradient_checkpointing")
+++            if args.gradient_checkpointing_skip_blocks:
+++                raise ValueError("Use either --gradient_checkpointing_blocks or --gradient_checkpointing_skip_blocks")
+ +            dit = accelerator.unwrap_model(model)
+ +            dit.enable_gradient_checkpointing(
+ +                cpu_offload=args.cpu_offload_checkpointing,
+@@ -44,7 +44,7 @@ index d2d7a28..db46bf8 100644
+          if args.compile:
+              # Apply per-block torch.compile to the DiT blocks. Reach the real Anima via
+              # unwrap_model so we mutate the underlying ModuleList regardless of any DDP wrapper.
+-@@ -465,7 +489,16 @@ def setup_parser() -> argparse.ArgumentParser:
++@@ -472,7 +498,16 @@ def setup_parser() -> argparse.ArgumentParser:
+      parser = train_network.setup_parser()
+      args_util.add_dit_training_arguments(parser)
+      anima_train_utils.add_anima_training_arguments(parser)
+@@ -61,11 +61,9 @@ index d2d7a28..db46bf8 100644
+      parser.add_argument(
+          "--unsloth_offload_checkpointing",
+          action="store_true",
+-diff --git a/library/anima_models.py b/library/anima_models.py
+-index 8d95d7a..2c9c166 100644
+ --- a/library/anima_models.py
+ +++ b/library/anima_models.py
+-@@ -65,23 +65,32 @@ def _apply_rotary_pos_emb_base(
++@@ -66,23 +66,32 @@ def _apply_rotary_pos_emb_base(
+      tensor_format: str = "sbhd",
+      interleaved: bool = False,
+  ) -> torch.Tensor:
+@@ -107,7 +105,7 @@ index 8d95d7a..2c9c166 100644
+      t, t_pass = t[..., :rot_dim], t[..., rot_dim:]
+      t = (t * cos_) + (_rotate_half(t, interleaved) * sin_)
+      return torch.cat((t, t_pass), dim=-1)
+-@@ -209,6 +218,7 @@ class Attention(nn.Module):
++@@ -210,6 +219,7 @@ class Attention(nn.Module):
+          self.n_heads = n_heads
+          self.head_dim = head_dim
+          self.qkv_format = qkv_format
+@@ -115,7 +113,7 @@ index 8d95d7a..2c9c166 100644
+          self.query_dim = query_dim
+          self.context_dim = context_dim
+  
+-@@ -262,8 +272,8 @@ class Attention(nn.Module):
++@@ -263,8 +273,8 @@ class Attention(nn.Module):
+          k = self.k_norm(k)
+          v = self.v_norm(v)
+          if self.is_selfattn and rope_emb is not None:
+@@ -126,7 +124,7 @@ index 8d95d7a..2c9c166 100644
+  
+          return q, k, v
+  
+-@@ -674,6 +684,14 @@ class FinalLayer(nn.Module):
++@@ -686,6 +696,14 @@ class FinalLayer(nn.Module):
+  
+  
+  # Transformer Block (DiT Block)
+@@ -141,7 +139,7 @@ index 8d95d7a..2c9c166 100644
+  class Block(nn.Module):
+      """Transformer block with self-attention + cross-attention + MLP, each modulated by AdaLN.
+  
+-@@ -691,6 +709,8 @@ class Block(nn.Module):
++@@ -703,6 +721,8 @@ class Block(nn.Module):
+      ):
+          super().__init__()
+          self.x_dim = x_dim
+@@ -150,7 +148,7 @@ index 8d95d7a..2c9c166 100644
+          self.layer_norm_self_attn = nn.LayerNorm(x_dim, elementwise_affine=False, eps=1e-6)
+          self.self_attn = Attention(
+              x_dim,
+-@@ -827,7 +847,7 @@ class Block(nn.Module):
++@@ -839,7 +859,7 @@ class Block(nn.Module):
+          B, T, H, W, D = x_B_T_H_W_D.shape
+  
+          def _adaln_fn(_x, _norm_layer, _scale, _shift):
+@@ -159,7 +157,7 @@ index 8d95d7a..2c9c166 100644
+  
+          # 1. Self-attention
+          normalized_x = _adaln_fn(x_B_T_H_W_D, self.layer_norm_self_attn, scale_self_attn_B_T_1_1_D, shift_self_attn_B_T_1_1_D)
+-@@ -843,7 +863,7 @@ class Block(nn.Module):
++@@ -855,7 +875,7 @@ class Block(nn.Module):
+              h=H,
+              w=W,
+          )
+@@ -168,7 +166,7 @@ index 8d95d7a..2c9c166 100644
+  
+          # 2. Cross-attention
+          normalized_x = _adaln_fn(x_B_T_H_W_D, self.layer_norm_cross_attn, scale_cross_attn_B_T_1_1_D, shift_cross_attn_B_T_1_1_D)
+-@@ -859,12 +879,12 @@ class Block(nn.Module):
++@@ -871,12 +891,12 @@ class Block(nn.Module):
+              h=H,
+              w=W,
+          )
+@@ -183,32 +181,37 @@ index 8d95d7a..2c9c166 100644
+  
+          return x_B_T_H_W_D
+  
+-@@ -1076,9 +1096,21 @@ class Anima(nn.Module):
++@@ -1088,13 +1108,28 @@ class Anima(nn.Module):
+          self.final_layer.init_weights()
+          self.t_embedding_norm.reset_parameters()
+  
+--    def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False):
+--        for block in self.blocks:
+--            block.enable_gradient_checkpointing(cpu_offload=cpu_offload, unsloth_offload=unsloth_offload)
+-+    def enable_gradient_checkpointing(
+-+        self, cpu_offload: bool = False, unsloth_offload: bool = False,
+-+        last_n_blocks: Optional[int] = None,
+-+    ):
+-+        # Keep the original all-block behavior unless explicitly configured.
+-+        count = len(self.blocks) if last_n_blocks is None else last_n_blocks
+-+        if not 0 <= count <= len(self.blocks):
+-+            raise ValueError(f"checkpoint blocks must be between 0 and {len(self.blocks)}, got {count}")
+-+        if self.blocks_to_swap and count != len(self.blocks):
+-+            raise ValueError("Partial checkpointing requires blocks_to_swap=0; use all blocks when swapping.")
+-+        for i, block in enumerate(self.blocks):
+-+            if i >= len(self.blocks) - count:
+-+                block.enable_gradient_checkpointing(cpu_offload=cpu_offload, unsloth_offload=unsloth_offload)
+-+            else:
+-+                block.disable_gradient_checkpointing()
++-    def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False, skip_blocks: int = 0):
+++    def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False, skip_blocks: int = 0,
+++                                      last_n_blocks: Optional[int] = None):
++         """Enable gradient checkpointing on the transformer blocks.
+  
+-     def disable_gradient_checkpointing(self):
+-         for block in self.blocks:
+-@@ -1248,6 +1280,11 @@ class Anima(nn.Module):
++         skip_blocks: the last `skip_blocks` blocks keep their activations instead of recomputing them in the backward pass
++         (partial gradient checkpointing). The blocks near the output are skipped because their activations are freed
++         first in the backward pass.
+++        last_n_blocks: checkpoint only the last N blocks instead (--gradient_checkpointing_blocks).
++         """
+++        if last_n_blocks is not None:
+++            if skip_blocks:
+++                raise ValueError("Use either skip_blocks or last_n_blocks, not both")
+++            if not 0 <= last_n_blocks <= self.num_blocks:
+++                raise ValueError(f"checkpoint blocks must be between 0 and {self.num_blocks}, got {last_n_blocks}")
+++            if self.blocks_to_swap and last_n_blocks != self.num_blocks:
+++                raise ValueError("Partial checkpointing requires blocks_to_swap=0; use all blocks when swapping.")
+++            for i, block in enumerate(self.blocks):
+++                if i >= self.num_blocks - last_n_blocks:
+++                    block.enable_gradient_checkpointing(cpu_offload=cpu_offload, unsloth_offload=unsloth_offload)
+++                else:
+++                    block.disable_gradient_checkpointing()
+++            return
++         if not 0 <= skip_blocks <= self.num_blocks:
++             raise ValueError(f"skip_blocks must be between 0 and {self.num_blocks} (the number of blocks), got {skip_blocks}")
++         num_checkpointed = self.num_blocks - skip_blocks
++@@ -1276,6 +1311,11 @@ class Anima(nn.Module):
+              padding_mask=padding_mask,
+          )
+  
+@@ -220,9 +223,6 @@ index 8d95d7a..2c9c166 100644
+          if timesteps_B_T.ndim == 1:
+              timesteps_B_T = timesteps_B_T.unsqueeze(1)
+          t_embedding_B_T_D, adaln_lora_B_T_3D = self.t_embedder(timesteps_B_T)
+-diff --git a/library/anima_training_compute.py b/library/anima_training_compute.py
+-new file mode 100644
+-index 0000000..e6c16d4
+ --- /dev/null
+ +++ b/library/anima_training_compute.py
+ @@ -0,0 +1,30 @@
+@@ -256,9 +256,6 @@ index 0000000..e6c16d4
+ +        block._residual = residual
+ +    model.reuse_rope_trig = True
+ +    model.training_operations_fused = True
+-diff --git a/library/training_resume.py b/library/training_resume.py
+-new file mode 100644
+-index 0000000..b994008
+ --- /dev/null
+ +++ b/library/training_resume.py
+ @@ -0,0 +1,10 @@
+diff --git a/dual_gpu/anima_boost/NOTICE b/dual_gpu/anima_boost/NOTICE
+index 4bc9f9f..7cd7fcf 100644
+--- a/dual_gpu/anima_boost/NOTICE
++++ b/dual_gpu/anima_boost/NOTICE
+@@ -4,7 +4,7 @@ Copyright 2026 RS Anima training boost contributors
+ RS code and modifications are licensed under Apache-2.0. See LICENSE.
+ 
+ The Anima trainer uses the original training loop and model definitions from
+-kohya-ss/sd-scripts v0.12.2 via a subclass and scoped runtime hooks.
++kohya-ss/sd-scripts v0.13.1 via a subclass and scoped runtime hooks.
+ Upstream copyright and notices are retained in the installed sources.
+ See licenses/sd-scripts.md and https://github.com/kohya-ss/sd-scripts
+ 
+diff --git a/dual_gpu/bootstrap.py b/dual_gpu/bootstrap.py
+index 1fbf186..17c89d8 100644
+--- a/dual_gpu/bootstrap.py
++++ b/dual_gpu/bootstrap.py
+@@ -10,7 +10,7 @@ import tempfile
+ 
+ ROOT = Path(__file__).resolve().parent
+ RUNTIME = ROOT / ".runtime"
+-COMMIT = "11d8cedd0c67b93a10f8b2d75f43554f6f12c794"
++COMMIT = "88ff6b5391e89822d0463df8769591273d0d28b1"
+ REMOTE = "https://github.com/kohya-ss/sd-scripts.git"
+ 
+ 
+@@ -29,7 +29,7 @@ def configure(source):
+                 "--depth=1",
+                 "--no-local",
+                 "--branch",
+-                "v0.12.2",
++                "v0.13.1",
+                 source,
+                 str(base),
+             ],
+diff --git a/dual_gpu/moss.patch b/dual_gpu/moss.patch
+index 9ad7f96..d5c1e88 100644
+--- a/dual_gpu/moss.patch
++++ b/dual_gpu/moss.patch
+@@ -1,5 +1,3 @@
+-diff --git a/library/moss_image_models.py b/library/moss_image_models.py
+-index 143ae50..18abb4f 100644
+ --- a/library/moss_image_models.py
+ +++ b/library/moss_image_models.py
+ @@ -60,18 +60,26 @@ class MossImageRMSNorm(nn.Module):
+@@ -115,7 +113,7 @@ index 143ae50..18abb4f 100644
+  
+          self.video_embedder = nn.Linear(latent_channels, dim)
+          self.text_embedder = MossImageTextEmbedder(text_dim, dim, ffn_dim, num_heads)
+-@@ -354,6 +368,24 @@ class MossImage(nn.Module):
++@@ -354,6 +368,20 @@ class MossImage(nn.Module):
+      def dtype(self) -> torch.dtype:
+          return self.video_embedder.weight.dtype
+  
+@@ -129,18 +127,14 @@ index 143ae50..18abb4f 100644
+ +            block.moss_boost = enabled
+ +
+ +    def _attention_params(self, img_len, mask):
+-+        params = AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+-+        # Torch SDPA uses these lengths only for a host-side equality test and
+-+        # slice bound. Reuse one copy across all layers and recomputations.
+-+        if (self.moss_boost and self.training and torch.is_grad_enabled()
+-+                and self.attn_mode == "torch" and not self.split_attn and params.seqlens is not None):
+-+            params.seqlens = params.seqlens.cpu()
+-+        return params
+++        # sd-scripts v0.12.3+ converts the lengths to Python ints once here, so the
+++        # layers and recomputations no longer read a device tensor.
+++        return AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+ +
+      # gradient checkpointing
+  
+-     def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False):
+-@@ -472,12 +504,12 @@ class MossImage(nn.Module):
++     def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False, skip_blocks: int = 0):
++@@ -487,12 +515,12 @@ class MossImage(nn.Module):
+          video = self.video_embedder(video)
+          rope = self.rope(height, width, text_len, text_lens).to(video.dtype)  # [B, N + L, head_dim]
+  
+@@ -155,8 +149,6 @@ index 143ae50..18abb4f 100644
+  
+          for layer_index, layer in enumerate(self.layers):
+              if self.blocks_to_swap:
+-diff --git a/moss_image_train_network.py b/moss_image_train_network.py
+-index 00c1091..170371a 100644
+ --- a/moss_image_train_network.py
+ +++ b/moss_image_train_network.py
+ @@ -1,6 +1,7 @@
+@@ -167,7 +159,7 @@ index 00c1091..170371a 100644
+  from typing import Any, Optional, Union
+  
+  import torch
+-@@ -50,6 +51,28 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++@@ -51,6 +52,28 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
+          self.dit_convrot_int8 = False
+          self.text_encoder_convrot_int8 = False
+  
+@@ -196,20 +188,20 @@ index 00c1091..170371a 100644
+      def assert_extra_args(
+          self,
+          args,
+-@@ -57,6 +80,12 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++@@ -58,6 +81,12 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
+          val_dataset_group: Optional[DatasetGroup],
+      ):
+          flux_train_utils.log_timestep_sampling_info(args)
+ +        if getattr(args, "moss_boost", False) and (
+ +            args.mixed_precision != "bf16" or not args.gradient_checkpointing or args.compile or args.torch_compile or args.split_attn or args.convrot_int8
+ +            or args.attn_mode not in (None, "torch") or args.xformers
+-+            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing
+++            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing or args.gradient_checkpointing_skip_blocks
+ +        ):
+-+            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing and no compile or activation offload")
+++            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing of all blocks and no compile or activation offload")
+  
+          assert args.text_encoder is not None, "--text_encoder (Qwen3.5-9B checkpoint) is required / --text_encoder（Qwen3.5-9B のチェックポイント）を指定してください"
+          assert args.vae is not None, "--vae (FLUX.2 VAE checkpoint) is required / --vae（FLUX.2 VAE のチェックポイント）を指定してください"
+-@@ -189,6 +218,14 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++@@ -200,6 +229,14 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
+              convrot_int8_bwd=args.convrot_int8_bwd,
+          )
+          self.dit_convrot_int8 = convrot_int8_utils.is_convrot_int8_model(model)
+@@ -224,7 +216,7 @@ index 00c1091..170371a 100644
+  
+          # The base NetworkTrainer only calls enable_gradient_checkpointing(cpu_offload=...); unsloth is re-applied in
+          # prepare_unet_with_accelerator.
+-@@ -209,7 +246,25 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++@@ -220,7 +257,25 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
+      # region strategies
+  
+      def get_tokenize_strategy(self, args):
+@@ -251,7 +243,7 @@ index 00c1091..170371a 100644
+  
+      def get_tokenizers(self, tokenize_strategy: strategy_moss_image.MossImageTokenizeStrategy):
+          return [tokenize_strategy.tokenizer]
+-@@ -501,6 +556,8 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++@@ -532,6 +587,8 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
+  
+  def setup_parser() -> argparse.ArgumentParser:
+      parser = train_network.setup_parser()
+diff --git a/dual_gpu/moss_ada/NOTICE b/dual_gpu/moss_ada/NOTICE
+index 9abc7b5..bd2ebb1 100644
+--- a/dual_gpu/moss_ada/NOTICE
++++ b/dual_gpu/moss_ada/NOTICE
+@@ -4,7 +4,7 @@ Copyright 2026 RS MOSS Trainer contributors
+ RS code and modifications are licensed under Apache-2.0. See LICENSE.
+ 
+ moss.patch modifies the MOSS training entry point and model from
+-kohya-ss/sd-scripts v0.12.2, including its OpenMOSS-derived implementation.
++kohya-ss/sd-scripts v0.13.1, including its OpenMOSS-derived implementation.
+ Upstream copyright and notices are retained in the installed sources.
+ See licenses/sd-scripts.md and https://github.com/kohya-ss/sd-scripts
+ 
+diff --git a/dual_gpu/moss_ada/rs_moss/ada/single_pass.py b/dual_gpu/moss_ada/rs_moss/ada/single_pass.py
+index fe29411..b25c081 100644
+--- a/dual_gpu/moss_ada/rs_moss/ada/single_pass.py
++++ b/dual_gpu/moss_ada/rs_moss/ada/single_pass.py
+@@ -472,8 +472,7 @@ def activate(model, *, split, projection=None):
+                 or (
+                     attn.attention_mask is not None
+                     and (
+-                        attn.seqlens is None
+-                        or attn.seqlens.item() != q.size(1)
++                        attn.uniform_seqlen != q.size(1)
+                         or attn.max_seqlen != q.size(1)
+                     )
+                 )
+diff --git a/dual_gpu/moss_ada/rs_moss/low_control.py b/dual_gpu/moss_ada/rs_moss/low_control.py
+index 39888c3..97162cd 100644
+--- a/dual_gpu/moss_ada/rs_moss/low_control.py
++++ b/dual_gpu/moss_ada/rs_moss/low_control.py
+@@ -1,6 +1,6 @@
+ """Audit-only control: stock sd-scripts math, with the same activation transport.
+ 
+-Split the pinned v0.12.2 MossImageBlock._forward at the residual boundary.
++Split the pinned v0.13.1 MossImageBlock._forward at the residual boundary.
+ Use native LoRA, norms, SiTU, RoPE, SDPA, and their ordinary autograd paths.
+ """
+ import os
+diff --git a/dual_gpu/moss_ada/rs_moss/residency.py b/dual_gpu/moss_ada/rs_moss/residency.py
+index 3196e52..07df654 100644
+--- a/dual_gpu/moss_ada/rs_moss/residency.py
++++ b/dual_gpu/moss_ada/rs_moss/residency.py
+@@ -43,8 +43,14 @@ class Residency:
+         if (type(off).__name__ != 'LoRAStreamOffloader' or off.B != 2 or
+                 len(weights.cache) != off.S or not 0 <= persistent <= wanted <= off.S):
+             raise ValueError("requires verified compressed weights and a two-slot training ring")
++        # sd-scripts v0.13+ keeps one view list per (slot, block signature).
++        # MOSS blocks are uniform, so a slot has exactly one.
++        if len({(off._layouts[k][1], off._signatures[k]) for k in off.stream_idx}) != 1:
++            raise ValueError("residency requires identical streamed blocks")
++        self.signature = off._signatures[off.stream_idx[0]]
+         self.wanted, self.persistent = wanted, persistent
+-        self.original = list(zip(off.ring_flat, off.ring_param, strict=True))
++        self.original = [(flat, off._ring_tensors(slot, off.stream_idx[0]))
++                         for slot, flat in enumerate(off.ring_flat)]
+         self.block_bytes = self.original[0][0].numel()
+         self.main = torch.cuda.current_stream(off.device)
+         self.cache = {}
+@@ -52,6 +58,10 @@ class Residency:
+         self.previous = None
+         self.masters = self.master_state()
+ 
++    def place(self, slot, flat, params):
++        self.off.ring_flat[slot] = flat
++        self.off._ring_views[(slot, self.signature)] = params
++
+     def master_state(self):
+         # The offloader assigns Parameter.data to views of the CPU buffer.
+         # In-place edits via the Parameter leave the flat buffer's version alone.
+@@ -102,7 +112,7 @@ class Residency:
+         import torch
+         off = self.off
+         flat = torch.empty_like(template)
+-        views = off._flat_views(flat, off.cpu_master[key], off._layout)
++        views = off._flat_views(flat, off.cpu_master[key], off._layouts[key])
+         params = [torch.nn.Parameter(t, requires_grad=False) if param else t
+                   for (_, _, param), t in zip(off._jobs(key), views, strict=True)]
+         return flat, params
+@@ -111,12 +121,13 @@ class Residency:
+         import torch
+         w, off = self.weights, self.off
+         slot = off.rank[key] % off.B
+-        if (off.ring_flat[slot] is not dst or torch.cuda.current_stream(off.device) != self.main
++        if (off.ring_flat[slot].data_ptr() != dst.data_ptr()
++                or off.ring_flat[slot].numel() != dst.numel() or torch.cuda.current_stream(off.device) != self.main
+                 or off.forward_only or not off.supports_backward):
+             raise RuntimeError("unexpected offloader slot or stream")
+         # _load has unbound the previous key. Its compute is ordered on main.
+         flat, params = self.original[slot]
+-        off.ring_flat[slot], off.ring_param[slot] = flat, params
++        self.place(slot, flat, params)
+         if self.plan is None or key not in self.plan.carry:
+             return w.transfer(key, flat, src, gate)
+         visit = self.visits[key] = self.visits.get(key, 0) + 1
+@@ -149,7 +160,7 @@ class Residency:
+             self.stats['fills'] += 1
+         else:
+             return w.transfer(key, flat, src, gate)
+-        off.ring_flat[slot], off.ring_param[slot] = flat, params
++        self.place(slot, flat, params)
+ 
+     def finish(self):
+         import torch
+@@ -172,5 +183,5 @@ class Residency:
+                 if key is not None:
+                     off._bind(key, off.cpu_master[key])
+                 off.in_slot[i] = None
+-                off.ring_flat[i], off.ring_param[i] = flat, params
++                self.place(i, flat, params)
+         self.cache.clear()
+diff --git a/experiments/uhd/RUN.md b/experiments/uhd/RUN.md
+index 931799f..8597d68 100644
+--- a/experiments/uhd/RUN.md
++++ b/experiments/uhd/RUN.md
+@@ -2,7 +2,7 @@
+ 
+ [Blackwell SM 12.0](BLACKWELL.md) · [Ada SM 8.9](ADA.md) — 가변 길이 및 랭크·알파 옵션은 각 프로필의 추가 빌드와 실행 예시를 확인하세요.
+ 
+-[측정 결과](README.md) · [저메모리 대조 실험](LOW_MEMORY.md) · [원본 sd-scripts 모델 안내](https://github.com/kohya-ss/sd-scripts/blob/v0.12.2/docs/moss_image_train_network.md)
++[측정 결과](README.md) · [저메모리 대조 실험](LOW_MEMORY.md) · [원본 sd-scripts 모델 안내](https://github.com/kohya-ss/sd-scripts/blob/v0.13.1/docs/moss_image_train_network.md)
+ 
+ 이 디렉터리는 고해상도 경로를 재현하기 위한 별도 실험판입니다. 저장소 루트의 기본 학습기와 같은 모듈 이름을 쓰므로 **아래 명령은 모두 `experiments/uhd`에서** 실행하세요. 다른 학습기의 경로를 PYTHONPATH에 넣지 마세요.
+ 
+@@ -38,7 +38,7 @@ python build_kernel.py
+ CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m rs_moss.preflight
+ ```
+ 
+-`bootstrap.py`는 sd-scripts v0.12.2 커밋을 검사하고 복사본에 패치를 적용합니다. `build_kernel.py`는 FlashAttention 2.8.3.post2 소스의 SHA-256을 검사한 후 임시 헤더와 이 실험판 전용 `rs_moss/build/kv.so`를 만듭니다. 오프라인에서는 각각 `--local /path/to/sd-scripts`, `--archive /path/to/flash_attn-2.8.3.post2.tar.gz`를 사용합니다. 기본 학습기에서 빌드한 파일은 입력 길이 조건이 다릅니다. 전용 커널이 거부되면 기본 역전파를 사용할 수 있어 시간과 메모리 요구량이 달라집니다. 사전 검사와 실제 실행의 JSON에서 선택된 경로를 확인하세요.
++`bootstrap.py`는 sd-scripts v0.13.1 커밋을 검사하고 복사본에 패치를 적용합니다. `build_kernel.py`는 FlashAttention 2.8.3.post2 소스의 SHA-256을 검사한 후 임시 헤더와 이 실험판 전용 `rs_moss/build/kv.so`를 만듭니다. 오프라인에서는 각각 `--local /path/to/sd-scripts`, `--archive /path/to/flash_attn-2.8.3.post2.tar.gz`를 사용합니다. 기본 학습기에서 빌드한 파일은 입력 길이 조건이 다릅니다. 전용 커널이 거부되면 기본 역전파를 사용할 수 있어 시간과 메모리 요구량이 달라집니다. 사전 검사와 실제 실행의 JSON에서 선택된 경로를 확인하세요.
+ 
+ ## 입력 준비
+ 
+diff --git a/experiments/uhd/bootstrap.py b/experiments/uhd/bootstrap.py
+index 4d75235..a725a27 100644
+--- a/experiments/uhd/bootstrap.py
++++ b/experiments/uhd/bootstrap.py
+@@ -8,7 +8,7 @@ import tempfile
+ 
+ ROOT = Path(__file__).resolve().parent
+ RUNTIME = ROOT / ".runtime"
+-COMMIT = "11d8cedd0c67b93a10f8b2d75f43554f6f12c794"
++COMMIT = "88ff6b5391e89822d0463df8769591273d0d28b1"
+ REMOTE = "https://github.com/kohya-ss/sd-scripts.git"
+ 
+ 
+@@ -27,7 +27,7 @@ def configure(source):
+                 "--depth=1",
+                 "--no-local",
+                 "--branch",
+-                "v0.12.2",
++                "v0.13.1",
+                 source,
+                 str(base),
+             ],
+diff --git a/experiments/uhd/moss.patch b/experiments/uhd/moss.patch
+index ae21217..0979c40 100644
+--- a/experiments/uhd/moss.patch
++++ b/experiments/uhd/moss.patch
+@@ -1,107 +1,3 @@
+---- a/moss_image_train_network.py
+-+++ b/moss_image_train_network.py
+-@@ -1,6 +1,8 @@
+-+# Modified by RS-MOSS-Trainer for deterministic MOSS LoRA training.
+- # MOSS-Image LoRA training script
+- 
+- import argparse
+-+import os
+- from typing import Any, Optional, Union
+- 
+- import torch
+-@@ -50,6 +52,28 @@
+-         self.dit_convrot_int8 = False
+-         self.text_encoder_convrot_int8 = False
+- 
+-+    def train(self, args):
+-+        if not getattr(args, "moss_deterministic", False):
+-+            return super().train(args)
+-+
+-+        # Set before the first cuBLAS handle, and restore caller settings even on failure.
+-+        previous = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+-+        if previous not in (None, ":4096:8", ":16:8"):
+-+            raise ValueError("--moss_deterministic requires CUBLAS_WORKSPACE_CONFIG=:4096:8 or :16:8")
+-+        was_enabled = torch.are_deterministic_algorithms_enabled()
+-+        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+-+        try:
+-+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+-+            torch.use_deterministic_algorithms(True)
+-+            logger.info("MOSS deterministic algorithms enabled")
+-+            return super().train(args)
+-+        finally:
+-+            torch.use_deterministic_algorithms(was_enabled, warn_only=warn_only)
+-+            if previous is None:
+-+                os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
+-+            else:
+-+                os.environ["CUBLAS_WORKSPACE_CONFIG"] = previous
+-+
+-     def assert_extra_args(
+-         self,
+-         args,
+-@@ -57,6 +81,12 @@
+-         val_dataset_group: Optional[DatasetGroup],
+-     ):
+-         flux_train_utils.log_timestep_sampling_info(args)
+-+        if getattr(args, "moss_boost", False) and (
+-+            args.mixed_precision != "bf16" or not args.gradient_checkpointing or args.compile or args.torch_compile or args.split_attn or args.convrot_int8
+-+            or args.attn_mode not in (None, "torch") or args.xformers
+-+            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing
+-+        ):
+-+            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing and no compile or activation offload")
+- 
+-         assert args.text_encoder is not None, "--text_encoder (Qwen3.5-9B checkpoint) is required / --text_encoder（Qwen3.5-9B のチェックポイント）を指定してください"
+-         assert args.vae is not None, "--vae (FLUX.2 VAE checkpoint) is required / --vae（FLUX.2 VAE のチェックポイント）を指定してください"
+-@@ -189,6 +219,14 @@
+-             convrot_int8_bwd=args.convrot_int8_bwd,
+-         )
+-         self.dit_convrot_int8 = convrot_int8_utils.is_convrot_int8_model(model)
+-+        if getattr(args, "moss_boost", False):
+-+            if self.dit_convrot_int8 or weight_dtype != torch.bfloat16 or accelerator.device.type != "cuda":
+-+                raise ValueError("--moss_boost requires the unquantized BF16 MOSS DiT on CUDA")
+-+            try:
+-+                model.set_moss_boost(True, accelerator.device)
+-+            except ImportError as exc:
+-+                raise RuntimeError("MOSS Boost requires Triton. Disable --moss_boost to use eager training.") from exc
+-+            logger.info("MOSS Boost enabled (BF16 SiTU-GLU, RoPE, shared sequence lengths), kernel preflight passed")
+- 
+-         # The base NetworkTrainer only calls enable_gradient_checkpointing(cpu_offload=...); unsloth is re-applied in
+-         # prepare_unet_with_accelerator.
+-@@ -209,7 +247,25 @@
+-     # region strategies
+- 
+-     def get_tokenize_strategy(self, args):
+--        return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+-+        try:
+-+            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+-+        except OSError:
+-+            # Some transformers versions request an extra model config for a repo ID.
+-+            # The MOSS tokenizer subdirectory can stand alone in an offline snapshot.
+-+            if args.tokenizer_cache_dir is not None:
+-+                raise
+-+            from huggingface_hub import try_to_load_from_cache
+-+
+-+            config = try_to_load_from_cache(
+-+                moss_image_utils.TOKENIZER_ID, f"{moss_image_utils.TOKENIZER_SUBFOLDER}/tokenizer_config.json"
+-+            )
+-+            if not isinstance(config, str):
+-+                raise
+-+            folder = os.path.dirname(config)  # keep the snapshot path, not the blob symlink target
+-+            if not os.path.isfile(os.path.join(folder, "tokenizer.json")):
+-+                raise
+-+            logger.info("Retrying with the cached MOSS tokenizer directory %s", folder)
+-+            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, folder)
+- 
+-     def get_tokenizers(self, tokenize_strategy: strategy_moss_image.MossImageTokenizeStrategy):
+-         return [tokenize_strategy.tokenizer]
+-@@ -501,6 +557,8 @@
+- 
+- def setup_parser() -> argparse.ArgumentParser:
+-     parser = train_network.setup_parser()
+-+    parser.add_argument("--moss_boost", action="store_true", help="Enable BF16 training kernels for MOSS LoRA on CUDA")
+-+    parser.add_argument("--moss_deterministic", action="store_true", help="Require deterministic PyTorch algorithms with or without MOSS Boost")
+-     args_util.add_dit_training_arguments(parser)
+-     moss_image_train_utils.add_moss_image_model_arguments(parser)
+-     moss_image_train_utils.add_moss_image_training_arguments(parser)
+ --- a/library/moss_image_models.py
+ +++ b/library/moss_image_models.py
+ @@ -1,3 +1,4 @@
+@@ -109,7 +5,7 @@
+  # MOSS-Image DiT model
+  # Original implementation: OpenMOSS (pipeline_moss_image.py in OpenMOSS-Team/MOSS-Image-Base), licensed under Apache-2.0.
+  #
+-@@ -60,18 +61,26 @@
++@@ -60,18 +61,26 @@ class MossImageRMSNorm(nn.Module):
+          return y.to(x.dtype) * self.weight
+  
+  
+@@ -138,7 +34,7 @@
+      sin, cos = rope.chunk(2, -1)
+      sin = torch.cat((sin, sin), -1).unsqueeze(-2)  # [B, L, 1, D]
+      cos = torch.cat((cos, cos), -1).unsqueeze(-2)
+-@@ -80,7 +89,8 @@
++@@ -80,7 +89,8 @@ def apply_rope(x: torch.Tensor, rope: torch.Tensor) -> torch.Tensor:
+  
+  
+  def moss_attention(
+@@ -148,7 +44,7 @@
+  ) -> torch.Tensor:
+      """Rotate q/k, run attention and flatten heads.
+  
+-@@ -90,8 +100,8 @@
++@@ -90,8 +100,8 @@ def moss_attention(
+      Returns:
+          [B, L, H*D]
+      """
+@@ -159,7 +55,7 @@
+      qkv = [q, k, v]
+      del q, k, v
+      return attention(qkv, attn_params=attn_params)
+-@@ -103,6 +113,7 @@
++@@ -103,6 +113,7 @@ class MossImageTextBlock(nn.Module):
+      def __init__(self, dim: int, ffn_dim: int, heads: int):
+          super().__init__()
+          self.heads = heads
+@@ -167,7 +63,7 @@
+          self.norm1 = MossImageRMSNorm(dim)
+          self.norm2 = MossImageRMSNorm(dim)
+          self.q_norm = MossImageRMSNorm(dim // heads)
+-@@ -128,13 +139,14 @@
++@@ -128,13 +139,14 @@ class MossImageTextBlock(nn.Module):
+          self.unsloth_offload_checkpointing = False
+  
+      def _forward(self, x: torch.Tensor, rope: torch.Tensor, attn_params: AttentionParams) -> torch.Tensor:
+@@ -184,7 +80,7 @@
+  
+      def forward(self, x: torch.Tensor, rope: torch.Tensor, attn_params: AttentionParams) -> torch.Tensor:
+          return _checkpointed_forward(self, self._forward, x, rope, attn_params)
+-@@ -174,6 +186,7 @@
++@@ -174,6 +186,7 @@ class MossImageBlock(nn.Module):
+      def __init__(self, dim: int, ffn_dim: int, heads: int):
+          super().__init__()
+          self.heads = heads
+@@ -192,7 +88,7 @@
+          self.norm1 = MossImageRMSNorm(dim)
+          self.norm2 = MossImageRMSNorm(dim)
+          self.q_norm = MossImageRMSNorm(dim // heads)
+-@@ -204,6 +217,7 @@
++@@ -204,6 +217,7 @@ class MossImageBlock(nn.Module):
+              modulation: [B, 6, D]
+              attn_params: attention parameters built from the text mask (img_len = N)
+          """
+@@ -200,7 +96,7 @@
+          shift_a, scale_a, gate_a, shift_f, scale_f, gate_f = modulation.unbind(1)
+          y = self.norm1(x) * (1 + scale_a[:, None]) + shift_a[:, None]
+          # compute dtype of the block: the norm weight is always floating point (the projections may be ConvRot INT8)
+-@@ -213,11 +227,11 @@
++@@ -213,11 +227,11 @@ class MossImageBlock(nn.Module):
+          k = self.k_norm(self.proj.k(y).unflatten(-1, (self.heads, -1)))
+          v = self.proj.v(y).unflatten(-1, (self.heads, -1))
+          del y
+@@ -214,7 +110,7 @@
+  
+      def forward(
+          self, x: torch.Tensor, rope: torch.Tensor, modulation: torch.Tensor, attn_params: AttentionParams
+-@@ -331,6 +345,7 @@
++@@ -331,6 +345,7 @@ class MossImage(nn.Module):
+          self.latent_channels = latent_channels
+          self.attn_mode = attn_mode
+          self.split_attn = split_attn
+@@ -222,11 +118,10 @@
+  
+          self.video_embedder = nn.Linear(latent_channels, dim)
+          self.text_embedder = MossImageTextEmbedder(text_dim, dim, ffn_dim, num_heads)
+-@@ -353,6 +368,24 @@
+-     @property
++@@ -354,6 +369,20 @@ class MossImage(nn.Module):
+      def dtype(self) -> torch.dtype:
+          return self.video_embedder.weight.dtype
+-+
++ 
+ +    def set_moss_boost(self, enabled: bool, device=None):
+ +        """Enable only between training steps, before creating a checkpoint graph."""
+ +        if enabled:
+@@ -237,17 +132,14 @@
+ +            block.moss_boost = enabled
+ +
+ +    def _attention_params(self, img_len, mask):
+-+        params = AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+-+        # Torch SDPA uses these lengths only for a host-side equality test and
+-+        # slice bound. Reuse one copy across all layers and recomputations.
+-+        if (self.moss_boost and self.training and torch.is_grad_enabled()
+-+                and self.attn_mode == "torch" and not self.split_attn and params.seqlens is not None):
+-+            params.seqlens = params.seqlens.cpu()
+-+        return params
+- 
+++        # sd-scripts v0.12.3+ converts the lengths to Python ints once here, so the
+++        # layers and recomputations no longer read a device tensor.
+++        return AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+++
+      # gradient checkpointing
+  
+-@@ -472,12 +505,12 @@
++     def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False, skip_blocks: int = 0):
++@@ -487,12 +516,12 @@ class MossImage(nn.Module):
+          video = self.video_embedder(video)
+          rope = self.rope(height, width, text_len, text_lens).to(video.dtype)  # [B, N + L, head_dim]
+  
+@@ -262,3 +154,107 @@
+  
+          for layer_index, layer in enumerate(self.layers):
+              if self.blocks_to_swap:
++--- a/moss_image_train_network.py
+++++ b/moss_image_train_network.py
++@@ -1,6 +1,8 @@
+++# Modified by RS-MOSS-Trainer for deterministic MOSS LoRA training.
++ # MOSS-Image LoRA training script
++ 
++ import argparse
+++import os
++ from typing import Any, Optional, Union
++ 
++ import torch
++@@ -51,6 +53,28 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++         self.dit_convrot_int8 = False
++         self.text_encoder_convrot_int8 = False
++ 
+++    def train(self, args):
+++        if not getattr(args, "moss_deterministic", False):
+++            return super().train(args)
+++
+++        # Set before the first cuBLAS handle, and restore caller settings even on failure.
+++        previous = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+++        if previous not in (None, ":4096:8", ":16:8"):
+++            raise ValueError("--moss_deterministic requires CUBLAS_WORKSPACE_CONFIG=:4096:8 or :16:8")
+++        was_enabled = torch.are_deterministic_algorithms_enabled()
+++        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+++        try:
+++            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+++            torch.use_deterministic_algorithms(True)
+++            logger.info("MOSS deterministic algorithms enabled")
+++            return super().train(args)
+++        finally:
+++            torch.use_deterministic_algorithms(was_enabled, warn_only=warn_only)
+++            if previous is None:
+++                os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
+++            else:
+++                os.environ["CUBLAS_WORKSPACE_CONFIG"] = previous
+++
++     def assert_extra_args(
++         self,
++         args,
++@@ -58,6 +82,12 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++         val_dataset_group: Optional[DatasetGroup],
++     ):
++         flux_train_utils.log_timestep_sampling_info(args)
+++        if getattr(args, "moss_boost", False) and (
+++            args.mixed_precision != "bf16" or not args.gradient_checkpointing or args.compile or args.torch_compile or args.split_attn or args.convrot_int8
+++            or args.attn_mode not in (None, "torch") or args.xformers
+++            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing or args.gradient_checkpointing_skip_blocks
+++        ):
+++            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing of all blocks and no compile or activation offload")
++ 
++         assert args.text_encoder is not None, "--text_encoder (Qwen3.5-9B checkpoint) is required / --text_encoder（Qwen3.5-9B のチェックポイント）を指定してください"
++         assert args.vae is not None, "--vae (FLUX.2 VAE checkpoint) is required / --vae（FLUX.2 VAE のチェックポイント）を指定してください"
++@@ -200,6 +230,14 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++             convrot_int8_bwd=args.convrot_int8_bwd,
++         )
++         self.dit_convrot_int8 = convrot_int8_utils.is_convrot_int8_model(model)
+++        if getattr(args, "moss_boost", False):
+++            if self.dit_convrot_int8 or weight_dtype != torch.bfloat16 or accelerator.device.type != "cuda":
+++                raise ValueError("--moss_boost requires the unquantized BF16 MOSS DiT on CUDA")
+++            try:
+++                model.set_moss_boost(True, accelerator.device)
+++            except ImportError as exc:
+++                raise RuntimeError("MOSS Boost requires Triton. Disable --moss_boost to use eager training.") from exc
+++            logger.info("MOSS Boost enabled (BF16 SiTU-GLU, RoPE, shared sequence lengths), kernel preflight passed")
++ 
++         # The base NetworkTrainer only calls enable_gradient_checkpointing(cpu_offload=...); unsloth is re-applied in
++         # prepare_unet_with_accelerator.
++@@ -220,7 +258,25 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++     # region strategies
++ 
++     def get_tokenize_strategy(self, args):
++-        return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+++        try:
+++            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+++        except OSError:
+++            # Some transformers versions request an extra model config for a repo ID.
+++            # The MOSS tokenizer subdirectory can stand alone in an offline snapshot.
+++            if args.tokenizer_cache_dir is not None:
+++                raise
+++            from huggingface_hub import try_to_load_from_cache
+++
+++            config = try_to_load_from_cache(
+++                moss_image_utils.TOKENIZER_ID, f"{moss_image_utils.TOKENIZER_SUBFOLDER}/tokenizer_config.json"
+++            )
+++            if not isinstance(config, str):
+++                raise
+++            folder = os.path.dirname(config)  # keep the snapshot path, not the blob symlink target
+++            if not os.path.isfile(os.path.join(folder, "tokenizer.json")):
+++                raise
+++            logger.info("Retrying with the cached MOSS tokenizer directory %s", folder)
+++            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, folder)
++ 
++     def get_tokenizers(self, tokenize_strategy: strategy_moss_image.MossImageTokenizeStrategy):
++         return [tokenize_strategy.tokenizer]
++@@ -532,6 +588,8 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++ 
++ def setup_parser() -> argparse.ArgumentParser:
++     parser = train_network.setup_parser()
+++    parser.add_argument("--moss_boost", action="store_true", help="Enable BF16 training kernels for MOSS LoRA on CUDA")
+++    parser.add_argument("--moss_deterministic", action="store_true", help="Require deterministic PyTorch algorithms with or without MOSS Boost")
++     args_util.add_dit_training_arguments(parser)
++     moss_image_train_utils.add_moss_image_model_arguments(parser)
++     moss_image_train_utils.add_moss_image_training_arguments(parser)
+diff --git a/experiments/uhd/rs_moss/ada/single_pass.py b/experiments/uhd/rs_moss/ada/single_pass.py
+index 5e5c7c0..3614f6b 100644
+--- a/experiments/uhd/rs_moss/ada/single_pass.py
++++ b/experiments/uhd/rs_moss/ada/single_pass.py
+@@ -450,8 +450,7 @@ def activate(model, *, split, projection=None):
+                 or (
+                     attn.attention_mask is not None
+                     and (
+-                        attn.seqlens is None
+-                        or attn.seqlens.item() != q.size(1)
++                        attn.uniform_seqlen != q.size(1)
+                         or attn.max_seqlen != q.size(1)
+                     )
+                 )
+diff --git a/experiments/uhd/rs_moss/low_control.py b/experiments/uhd/rs_moss/low_control.py
+index 39888c3..97162cd 100644
+--- a/experiments/uhd/rs_moss/low_control.py
++++ b/experiments/uhd/rs_moss/low_control.py
+@@ -1,6 +1,6 @@
+ """Audit-only control: stock sd-scripts math, with the same activation transport.
+ 
+-Split the pinned v0.12.2 MossImageBlock._forward at the residual boundary.
++Split the pinned v0.13.1 MossImageBlock._forward at the residual boundary.
+ Use native LoRA, norms, SiTU, RoPE, SDPA, and their ordinary autograd paths.
+ """
+ import os
+diff --git a/experiments/uhd/rs_moss/residency.py b/experiments/uhd/rs_moss/residency.py
+index 3196e52..07df654 100644
+--- a/experiments/uhd/rs_moss/residency.py
++++ b/experiments/uhd/rs_moss/residency.py
+@@ -43,8 +43,14 @@ class Residency:
+         if (type(off).__name__ != 'LoRAStreamOffloader' or off.B != 2 or
+                 len(weights.cache) != off.S or not 0 <= persistent <= wanted <= off.S):
+             raise ValueError("requires verified compressed weights and a two-slot training ring")
++        # sd-scripts v0.13+ keeps one view list per (slot, block signature).
++        # MOSS blocks are uniform, so a slot has exactly one.
++        if len({(off._layouts[k][1], off._signatures[k]) for k in off.stream_idx}) != 1:
++            raise ValueError("residency requires identical streamed blocks")
++        self.signature = off._signatures[off.stream_idx[0]]
+         self.wanted, self.persistent = wanted, persistent
+-        self.original = list(zip(off.ring_flat, off.ring_param, strict=True))
++        self.original = [(flat, off._ring_tensors(slot, off.stream_idx[0]))
++                         for slot, flat in enumerate(off.ring_flat)]
+         self.block_bytes = self.original[0][0].numel()
+         self.main = torch.cuda.current_stream(off.device)
+         self.cache = {}
+@@ -52,6 +58,10 @@ class Residency:
+         self.previous = None
+         self.masters = self.master_state()
+ 
++    def place(self, slot, flat, params):
++        self.off.ring_flat[slot] = flat
++        self.off._ring_views[(slot, self.signature)] = params
++
+     def master_state(self):
+         # The offloader assigns Parameter.data to views of the CPU buffer.
+         # In-place edits via the Parameter leave the flat buffer's version alone.
+@@ -102,7 +112,7 @@ class Residency:
+         import torch
+         off = self.off
+         flat = torch.empty_like(template)
+-        views = off._flat_views(flat, off.cpu_master[key], off._layout)
++        views = off._flat_views(flat, off.cpu_master[key], off._layouts[key])
+         params = [torch.nn.Parameter(t, requires_grad=False) if param else t
+                   for (_, _, param), t in zip(off._jobs(key), views, strict=True)]
+         return flat, params
+@@ -111,12 +121,13 @@ class Residency:
+         import torch
+         w, off = self.weights, self.off
+         slot = off.rank[key] % off.B
+-        if (off.ring_flat[slot] is not dst or torch.cuda.current_stream(off.device) != self.main
++        if (off.ring_flat[slot].data_ptr() != dst.data_ptr()
++                or off.ring_flat[slot].numel() != dst.numel() or torch.cuda.current_stream(off.device) != self.main
+                 or off.forward_only or not off.supports_backward):
+             raise RuntimeError("unexpected offloader slot or stream")
+         # _load has unbound the previous key. Its compute is ordered on main.
+         flat, params = self.original[slot]
+-        off.ring_flat[slot], off.ring_param[slot] = flat, params
++        self.place(slot, flat, params)
+         if self.plan is None or key not in self.plan.carry:
+             return w.transfer(key, flat, src, gate)
+         visit = self.visits[key] = self.visits.get(key, 0) + 1
+@@ -149,7 +160,7 @@ class Residency:
+             self.stats['fills'] += 1
+         else:
+             return w.transfer(key, flat, src, gate)
+-        off.ring_flat[slot], off.ring_param[slot] = flat, params
++        self.place(slot, flat, params)
+ 
+     def finish(self):
+         import torch
+@@ -172,5 +183,5 @@ class Residency:
+                 if key is not None:
+                     off._bind(key, off.cpu_master[key])
+                 off.in_slot[i] = None
+-                off.ring_flat[i], off.ring_param[i] = flat, params
++                self.place(i, flat, params)
+         self.cache.clear()
+diff --git a/experiments/uhd/test_residency.py b/experiments/uhd/test_residency.py
+index a911f7f..fc49061 100644
+--- a/experiments/uhd/test_residency.py
++++ b/experiments/uhd/test_residency.py
+@@ -62,8 +62,11 @@ class FakeRing(unittest.TestCase):
+         off.stream_idx = list(range(off.S))
+         off.rank = {i:i for i in off.stream_idx}
+         off.ring_flat = [torch.empty(128, dtype=torch.uint8) for _ in range(2)]
+-        off.ring_param = [[x] for x in off.ring_flat]
+-        off.in_slot, off._layout = [0,1], None
++        off.in_slot = [0,1]
++        off._layouts = {k: ([0], 128) for k in off.stream_idx}
++        off._signatures = dict.fromkeys(off.stream_idx, 'block')
++        off._ring_views = {(i, 'block'): [x] for i, x in enumerate(off.ring_flat)}
++        off._ring_tensors = lambda slot, key: off._ring_views[(slot, off._signatures[key])]
+         off.cpu_master = {k: [torch.full((128,), k, dtype=torch.uint8)] for k in off.stream_idx}
+         off._flat_views = lambda flat, master, layout: [flat.view_as(master[0])]
+         off._jobs = lambda key: [(None, None, True)]
+@@ -87,9 +90,9 @@ class FakeRing(unittest.TestCase):
+ 
+     def move(self, key):
+         slot = key % 2
+-        self.r.submit(key, self.off.ring_flat[slot], self.weights.cache[key][1], object())
++        self.r.submit(key, self.off.ring_flat[slot][:128], self.weights.cache[key][1], object())
+         self.off.in_slot[slot] = key
+-        self.assertTrue(torch.equal(self.off.ring_param[slot][0], self.off.cpu_master[key][0]))
++        self.assertTrue(torch.equal(self.off._ring_views[(slot, 'block')][0], self.off.cpu_master[key][0]))
+ 
+     def cycle(self):
+         for key in (*range(2,8), *range(5,-1,-1)):
+@@ -107,7 +110,7 @@ class FakeRing(unittest.TestCase):
+         self.move(2)
+         self.weights.transfer.assert_not_called()
+         self.assertIs(self.off.ring_flat[0], flat)
+-        self.assertIs(self.off.ring_param[0], params)
++        self.assertIs(self.off._ring_views[(0, 'block')], params)
+         self.assertIs(self.weights.engine.wait(2), ready)
+         for key in (*range(3,8), *range(5,-1,-1)):
+             self.move(key)
+@@ -190,5 +193,5 @@ class FakeRing(unittest.TestCase):
+         self.off._bind.assert_called_once_with(2, self.off.cpu_master[2])
+         self.assertIsNone(self.off.in_slot[0])
+         self.assertIs(self.off.ring_flat[0], self.r.original[0][0])
+-        self.assertIs(self.off.ring_param[0], self.r.original[0][1])
++        self.assertIs(self.off._ring_views[(0, 'block')], self.r.original[0][1])
+         self.assertFalse(self.r.cache)
+diff --git a/experiments/uhd/train.py b/experiments/uhd/train.py
+index dc590c0..6d31a5d 100644
+--- a/experiments/uhd/train.py
++++ b/experiments/uhd/train.py
+@@ -102,7 +102,7 @@ def resume_position(folder, total):
+ 
+ 
+ def record_cumulative_step(offset, output_dir):
+-    # sd-scripts v0.12.2 saves the step within this invocation when resuming.
++    # sd-scripts v0.13.1 saves the step within this invocation when resuming.
+     # Its own save-state pre-hook writes train_state.json before this one.
+     path = Path(output_dir) / "train_state.json"
+     state = json.loads(path.read_text())
+diff --git a/finetune/prepare_cache.py b/finetune/prepare_cache.py
+index 86c695b..93e022c 100644
+--- a/finetune/prepare_cache.py
++++ b/finetune/prepare_cache.py
+@@ -40,7 +40,7 @@ def prepare(mt, args):
+ 
+     class CacheOnly(mt.MossImageNetworkTrainer):
+         def load_unet_lazily(self, *args, **kwargs):
+-            # In v0.12.2 this runs immediately after both dataset cache passes.
++            # In v0.13.1 this runs immediately after both dataset cache passes.
+             raise CachesReady
+ 
+     try:
+diff --git a/finetune/train.py b/finetune/train.py
+index dc16247..cc602a1 100644
+--- a/finetune/train.py
++++ b/finetune/train.py
+@@ -242,13 +242,6 @@ def _run(args):
+         cfg["mxfp8_dense"] = True
+     if cfg.get("split_attention"):
+         model.split_attn = True
+-        make_params = model._attention_params
+-        def lengths_on_cpu(img_len, mask):
+-            params = make_params(img_len, mask)
+-            if params.seqlens is not None:
+-                params.seqlens = params.seqlens.cpu()
+-            return params
+-        model._attention_params = lengths_on_cpu
+     if args.boost:
+         model.set_moss_boost(True, dev)
+     if cfg.get("split_checkpoints"):
+diff --git a/moss.patch b/moss.patch
+index ae21217..0979c40 100644
+--- a/moss.patch
++++ b/moss.patch
+@@ -1,107 +1,3 @@
+---- a/moss_image_train_network.py
+-+++ b/moss_image_train_network.py
+-@@ -1,6 +1,8 @@
+-+# Modified by RS-MOSS-Trainer for deterministic MOSS LoRA training.
+- # MOSS-Image LoRA training script
+- 
+- import argparse
+-+import os
+- from typing import Any, Optional, Union
+- 
+- import torch
+-@@ -50,6 +52,28 @@
+-         self.dit_convrot_int8 = False
+-         self.text_encoder_convrot_int8 = False
+- 
+-+    def train(self, args):
+-+        if not getattr(args, "moss_deterministic", False):
+-+            return super().train(args)
+-+
+-+        # Set before the first cuBLAS handle, and restore caller settings even on failure.
+-+        previous = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+-+        if previous not in (None, ":4096:8", ":16:8"):
+-+            raise ValueError("--moss_deterministic requires CUBLAS_WORKSPACE_CONFIG=:4096:8 or :16:8")
+-+        was_enabled = torch.are_deterministic_algorithms_enabled()
+-+        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+-+        try:
+-+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+-+            torch.use_deterministic_algorithms(True)
+-+            logger.info("MOSS deterministic algorithms enabled")
+-+            return super().train(args)
+-+        finally:
+-+            torch.use_deterministic_algorithms(was_enabled, warn_only=warn_only)
+-+            if previous is None:
+-+                os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
+-+            else:
+-+                os.environ["CUBLAS_WORKSPACE_CONFIG"] = previous
+-+
+-     def assert_extra_args(
+-         self,
+-         args,
+-@@ -57,6 +81,12 @@
+-         val_dataset_group: Optional[DatasetGroup],
+-     ):
+-         flux_train_utils.log_timestep_sampling_info(args)
+-+        if getattr(args, "moss_boost", False) and (
+-+            args.mixed_precision != "bf16" or not args.gradient_checkpointing or args.compile or args.torch_compile or args.split_attn or args.convrot_int8
+-+            or args.attn_mode not in (None, "torch") or args.xformers
+-+            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing
+-+        ):
+-+            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing and no compile or activation offload")
+- 
+-         assert args.text_encoder is not None, "--text_encoder (Qwen3.5-9B checkpoint) is required / --text_encoder（Qwen3.5-9B のチェックポイント）を指定してください"
+-         assert args.vae is not None, "--vae (FLUX.2 VAE checkpoint) is required / --vae（FLUX.2 VAE のチェックポイント）を指定してください"
+-@@ -189,6 +219,14 @@
+-             convrot_int8_bwd=args.convrot_int8_bwd,
+-         )
+-         self.dit_convrot_int8 = convrot_int8_utils.is_convrot_int8_model(model)
+-+        if getattr(args, "moss_boost", False):
+-+            if self.dit_convrot_int8 or weight_dtype != torch.bfloat16 or accelerator.device.type != "cuda":
+-+                raise ValueError("--moss_boost requires the unquantized BF16 MOSS DiT on CUDA")
+-+            try:
+-+                model.set_moss_boost(True, accelerator.device)
+-+            except ImportError as exc:
+-+                raise RuntimeError("MOSS Boost requires Triton. Disable --moss_boost to use eager training.") from exc
+-+            logger.info("MOSS Boost enabled (BF16 SiTU-GLU, RoPE, shared sequence lengths), kernel preflight passed")
+- 
+-         # The base NetworkTrainer only calls enable_gradient_checkpointing(cpu_offload=...); unsloth is re-applied in
+-         # prepare_unet_with_accelerator.
+-@@ -209,7 +247,25 @@
+-     # region strategies
+- 
+-     def get_tokenize_strategy(self, args):
+--        return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+-+        try:
+-+            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+-+        except OSError:
+-+            # Some transformers versions request an extra model config for a repo ID.
+-+            # The MOSS tokenizer subdirectory can stand alone in an offline snapshot.
+-+            if args.tokenizer_cache_dir is not None:
+-+                raise
+-+            from huggingface_hub import try_to_load_from_cache
+-+
+-+            config = try_to_load_from_cache(
+-+                moss_image_utils.TOKENIZER_ID, f"{moss_image_utils.TOKENIZER_SUBFOLDER}/tokenizer_config.json"
+-+            )
+-+            if not isinstance(config, str):
+-+                raise
+-+            folder = os.path.dirname(config)  # keep the snapshot path, not the blob symlink target
+-+            if not os.path.isfile(os.path.join(folder, "tokenizer.json")):
+-+                raise
+-+            logger.info("Retrying with the cached MOSS tokenizer directory %s", folder)
+-+            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, folder)
+- 
+-     def get_tokenizers(self, tokenize_strategy: strategy_moss_image.MossImageTokenizeStrategy):
+-         return [tokenize_strategy.tokenizer]
+-@@ -501,6 +557,8 @@
+- 
+- def setup_parser() -> argparse.ArgumentParser:
+-     parser = train_network.setup_parser()
+-+    parser.add_argument("--moss_boost", action="store_true", help="Enable BF16 training kernels for MOSS LoRA on CUDA")
+-+    parser.add_argument("--moss_deterministic", action="store_true", help="Require deterministic PyTorch algorithms with or without MOSS Boost")
+-     args_util.add_dit_training_arguments(parser)
+-     moss_image_train_utils.add_moss_image_model_arguments(parser)
+-     moss_image_train_utils.add_moss_image_training_arguments(parser)
+ --- a/library/moss_image_models.py
+ +++ b/library/moss_image_models.py
+ @@ -1,3 +1,4 @@
+@@ -109,7 +5,7 @@
+  # MOSS-Image DiT model
+  # Original implementation: OpenMOSS (pipeline_moss_image.py in OpenMOSS-Team/MOSS-Image-Base), licensed under Apache-2.0.
+  #
+-@@ -60,18 +61,26 @@
++@@ -60,18 +61,26 @@ class MossImageRMSNorm(nn.Module):
+          return y.to(x.dtype) * self.weight
+  
+  
+@@ -138,7 +34,7 @@
+      sin, cos = rope.chunk(2, -1)
+      sin = torch.cat((sin, sin), -1).unsqueeze(-2)  # [B, L, 1, D]
+      cos = torch.cat((cos, cos), -1).unsqueeze(-2)
+-@@ -80,7 +89,8 @@
++@@ -80,7 +89,8 @@ def apply_rope(x: torch.Tensor, rope: torch.Tensor) -> torch.Tensor:
+  
+  
+  def moss_attention(
+@@ -148,7 +44,7 @@
+  ) -> torch.Tensor:
+      """Rotate q/k, run attention and flatten heads.
+  
+-@@ -90,8 +100,8 @@
++@@ -90,8 +100,8 @@ def moss_attention(
+      Returns:
+          [B, L, H*D]
+      """
+@@ -159,7 +55,7 @@
+      qkv = [q, k, v]
+      del q, k, v
+      return attention(qkv, attn_params=attn_params)
+-@@ -103,6 +113,7 @@
++@@ -103,6 +113,7 @@ class MossImageTextBlock(nn.Module):
+      def __init__(self, dim: int, ffn_dim: int, heads: int):
+          super().__init__()
+          self.heads = heads
+@@ -167,7 +63,7 @@
+          self.norm1 = MossImageRMSNorm(dim)
+          self.norm2 = MossImageRMSNorm(dim)
+          self.q_norm = MossImageRMSNorm(dim // heads)
+-@@ -128,13 +139,14 @@
++@@ -128,13 +139,14 @@ class MossImageTextBlock(nn.Module):
+          self.unsloth_offload_checkpointing = False
+  
+      def _forward(self, x: torch.Tensor, rope: torch.Tensor, attn_params: AttentionParams) -> torch.Tensor:
+@@ -184,7 +80,7 @@
+  
+      def forward(self, x: torch.Tensor, rope: torch.Tensor, attn_params: AttentionParams) -> torch.Tensor:
+          return _checkpointed_forward(self, self._forward, x, rope, attn_params)
+-@@ -174,6 +186,7 @@
++@@ -174,6 +186,7 @@ class MossImageBlock(nn.Module):
+      def __init__(self, dim: int, ffn_dim: int, heads: int):
+          super().__init__()
+          self.heads = heads
+@@ -192,7 +88,7 @@
+          self.norm1 = MossImageRMSNorm(dim)
+          self.norm2 = MossImageRMSNorm(dim)
+          self.q_norm = MossImageRMSNorm(dim // heads)
+-@@ -204,6 +217,7 @@
++@@ -204,6 +217,7 @@ class MossImageBlock(nn.Module):
+              modulation: [B, 6, D]
+              attn_params: attention parameters built from the text mask (img_len = N)
+          """
+@@ -200,7 +96,7 @@
+          shift_a, scale_a, gate_a, shift_f, scale_f, gate_f = modulation.unbind(1)
+          y = self.norm1(x) * (1 + scale_a[:, None]) + shift_a[:, None]
+          # compute dtype of the block: the norm weight is always floating point (the projections may be ConvRot INT8)
+-@@ -213,11 +227,11 @@
++@@ -213,11 +227,11 @@ class MossImageBlock(nn.Module):
+          k = self.k_norm(self.proj.k(y).unflatten(-1, (self.heads, -1)))
+          v = self.proj.v(y).unflatten(-1, (self.heads, -1))
+          del y
+@@ -214,7 +110,7 @@
+  
+      def forward(
+          self, x: torch.Tensor, rope: torch.Tensor, modulation: torch.Tensor, attn_params: AttentionParams
+-@@ -331,6 +345,7 @@
++@@ -331,6 +345,7 @@ class MossImage(nn.Module):
+          self.latent_channels = latent_channels
+          self.attn_mode = attn_mode
+          self.split_attn = split_attn
+@@ -222,11 +118,10 @@
+  
+          self.video_embedder = nn.Linear(latent_channels, dim)
+          self.text_embedder = MossImageTextEmbedder(text_dim, dim, ffn_dim, num_heads)
+-@@ -353,6 +368,24 @@
+-     @property
++@@ -354,6 +369,20 @@ class MossImage(nn.Module):
+      def dtype(self) -> torch.dtype:
+          return self.video_embedder.weight.dtype
+-+
++ 
+ +    def set_moss_boost(self, enabled: bool, device=None):
+ +        """Enable only between training steps, before creating a checkpoint graph."""
+ +        if enabled:
+@@ -237,17 +132,14 @@
+ +            block.moss_boost = enabled
+ +
+ +    def _attention_params(self, img_len, mask):
+-+        params = AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+-+        # Torch SDPA uses these lengths only for a host-side equality test and
+-+        # slice bound. Reuse one copy across all layers and recomputations.
+-+        if (self.moss_boost and self.training and torch.is_grad_enabled()
+-+                and self.attn_mode == "torch" and not self.split_attn and params.seqlens is not None):
+-+            params.seqlens = params.seqlens.cpu()
+-+        return params
+- 
+++        # sd-scripts v0.12.3+ converts the lengths to Python ints once here, so the
+++        # layers and recomputations no longer read a device tensor.
+++        return AttentionParams.create_attention_params_from_mask(self.attn_mode, self.split_attn, img_len, mask)
+++
+      # gradient checkpointing
+  
+-@@ -472,12 +505,12 @@
++     def enable_gradient_checkpointing(self, cpu_offload: bool = False, unsloth_offload: bool = False, skip_blocks: int = 0):
++@@ -487,12 +516,12 @@ class MossImage(nn.Module):
+          video = self.video_embedder(video)
+          rope = self.rope(height, width, text_len, text_lens).to(video.dtype)  # [B, N + L, head_dim]
+  
+@@ -262,3 +154,107 @@
+  
+          for layer_index, layer in enumerate(self.layers):
+              if self.blocks_to_swap:
++--- a/moss_image_train_network.py
+++++ b/moss_image_train_network.py
++@@ -1,6 +1,8 @@
+++# Modified by RS-MOSS-Trainer for deterministic MOSS LoRA training.
++ # MOSS-Image LoRA training script
++ 
++ import argparse
+++import os
++ from typing import Any, Optional, Union
++ 
++ import torch
++@@ -51,6 +53,28 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++         self.dit_convrot_int8 = False
++         self.text_encoder_convrot_int8 = False
++ 
+++    def train(self, args):
+++        if not getattr(args, "moss_deterministic", False):
+++            return super().train(args)
+++
+++        # Set before the first cuBLAS handle, and restore caller settings even on failure.
+++        previous = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
+++        if previous not in (None, ":4096:8", ":16:8"):
+++            raise ValueError("--moss_deterministic requires CUBLAS_WORKSPACE_CONFIG=:4096:8 or :16:8")
+++        was_enabled = torch.are_deterministic_algorithms_enabled()
+++        warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+++        try:
+++            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+++            torch.use_deterministic_algorithms(True)
+++            logger.info("MOSS deterministic algorithms enabled")
+++            return super().train(args)
+++        finally:
+++            torch.use_deterministic_algorithms(was_enabled, warn_only=warn_only)
+++            if previous is None:
+++                os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
+++            else:
+++                os.environ["CUBLAS_WORKSPACE_CONFIG"] = previous
+++
++     def assert_extra_args(
++         self,
++         args,
++@@ -58,6 +82,12 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++         val_dataset_group: Optional[DatasetGroup],
++     ):
++         flux_train_utils.log_timestep_sampling_info(args)
+++        if getattr(args, "moss_boost", False) and (
+++            args.mixed_precision != "bf16" or not args.gradient_checkpointing or args.compile or args.torch_compile or args.split_attn or args.convrot_int8
+++            or args.attn_mode not in (None, "torch") or args.xformers
+++            or args.cpu_offload_checkpointing or args.unsloth_offload_checkpointing or args.gradient_checkpointing_skip_blocks
+++        ):
+++            raise ValueError("--moss_boost requires a BF16 DiT, torch attention, gradient checkpointing of all blocks and no compile or activation offload")
++ 
++         assert args.text_encoder is not None, "--text_encoder (Qwen3.5-9B checkpoint) is required / --text_encoder（Qwen3.5-9B のチェックポイント）を指定してください"
++         assert args.vae is not None, "--vae (FLUX.2 VAE checkpoint) is required / --vae（FLUX.2 VAE のチェックポイント）を指定してください"
++@@ -200,6 +230,14 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++             convrot_int8_bwd=args.convrot_int8_bwd,
++         )
++         self.dit_convrot_int8 = convrot_int8_utils.is_convrot_int8_model(model)
+++        if getattr(args, "moss_boost", False):
+++            if self.dit_convrot_int8 or weight_dtype != torch.bfloat16 or accelerator.device.type != "cuda":
+++                raise ValueError("--moss_boost requires the unquantized BF16 MOSS DiT on CUDA")
+++            try:
+++                model.set_moss_boost(True, accelerator.device)
+++            except ImportError as exc:
+++                raise RuntimeError("MOSS Boost requires Triton. Disable --moss_boost to use eager training.") from exc
+++            logger.info("MOSS Boost enabled (BF16 SiTU-GLU, RoPE, shared sequence lengths), kernel preflight passed")
++ 
++         # The base NetworkTrainer only calls enable_gradient_checkpointing(cpu_offload=...); unsloth is re-applied in
++         # prepare_unet_with_accelerator.
++@@ -220,7 +258,25 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++     # region strategies
++ 
++     def get_tokenize_strategy(self, args):
++-        return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+++        try:
+++            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, args.tokenizer_cache_dir)
+++        except OSError:
+++            # Some transformers versions request an extra model config for a repo ID.
+++            # The MOSS tokenizer subdirectory can stand alone in an offline snapshot.
+++            if args.tokenizer_cache_dir is not None:
+++                raise
+++            from huggingface_hub import try_to_load_from_cache
+++
+++            config = try_to_load_from_cache(
+++                moss_image_utils.TOKENIZER_ID, f"{moss_image_utils.TOKENIZER_SUBFOLDER}/tokenizer_config.json"
+++            )
+++            if not isinstance(config, str):
+++                raise
+++            folder = os.path.dirname(config)  # keep the snapshot path, not the blob symlink target
+++            if not os.path.isfile(os.path.join(folder, "tokenizer.json")):
+++                raise
+++            logger.info("Retrying with the cached MOSS tokenizer directory %s", folder)
+++            return strategy_moss_image.MossImageTokenizeStrategy(args.moss_max_token_length, folder)
++ 
++     def get_tokenizers(self, tokenize_strategy: strategy_moss_image.MossImageTokenizeStrategy):
++         return [tokenize_strategy.tokenizer]
++@@ -532,6 +588,8 @@ class MossImageNetworkTrainer(train_network.NetworkTrainer):
++ 
++ def setup_parser() -> argparse.ArgumentParser:
++     parser = train_network.setup_parser()
+++    parser.add_argument("--moss_boost", action="store_true", help="Enable BF16 training kernels for MOSS LoRA on CUDA")
+++    parser.add_argument("--moss_deterministic", action="store_true", help="Require deterministic PyTorch algorithms with or without MOSS Boost")
++     args_util.add_dit_training_arguments(parser)
++     moss_image_train_utils.add_moss_image_model_arguments(parser)
++     moss_image_train_utils.add_moss_image_training_arguments(parser)
+diff --git a/train.py b/train.py
+index 4c68cbd..69513f3 100644
+--- a/train.py
++++ b/train.py
+@@ -81,7 +81,7 @@ def resume_position(folder, total):
+ 
+ 
+ def record_cumulative_step(offset, output_dir):
+-    # sd-scripts v0.12.2 saves the step within this invocation when resuming.
++    # sd-scripts v0.13.1 saves the step within this invocation when resuming.
+     # Its own save-state pre-hook writes train_state.json before this one.
+     path = Path(output_dir) / "train_state.json"
+     state = json.loads(path.read_text())
