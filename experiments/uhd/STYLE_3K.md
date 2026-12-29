@@ -16,9 +16,17 @@
 
 > 이 카드에서 실행한 기록은 없습니다. 아래는 코드의 메모리 계획과 커널 조건을 188 SM·96GB로 계산한 결과입니다. 전용 커널은 실행할 때 기본 연산과 비트 단위로 비교하고, 다르면 기본 연산으로 돌아갑니다.
 
-**`--blackwell`에 `MOSS_RAM=32768`을 함께 쓰세요.** VRAM 절약 옵션은 필요 없습니다. 활성값용 RAM 기본값(13,312 MiB)은 16GB 카드에 맞춘 값이라, 그대로 두면 96GB 카드에서도 3072²를 재계산 경로로 처리해 VRAM이 대부분 놉니다.
+**`--blackwell --big-vram --crop 2048`을 쓰세요.** VRAM 절약 옵션은 필요 없습니다.
 
-| 입력 | 중간값 전체 | `MOSS_RAM` 13,312 | `MOSS_RAM` 32,768 |
+| 옵션 | 하는 일 | 결과 |
+|---|---|---|
+| `--big-vram` | 활성값용 RAM 상한을 32,768 MiB로 올려 3072²의 재계산을 없앱니다. 스왑하던 18블록의 사본(3.8 GiB)을 VRAM에 두어 스텝마다 PCIe로 옮기던 가중치 8.2 GB를 없앱니다. 어텐션 역전파에서 동시에 처리할 헤드 수를 이 카드에서 재서 고릅니다. | **그대로**. 헤드 수는 기본 연산과 비트가 같은 후보 중에서만 고름 |
+| `--crop 2048` | 그보다 큰 이미지의 75%(`--crop-rate`)를 2048² 크기의 무작위 창으로 학습합니다. 창에는 원본 3072² 안에서의 실제 좌표를 넣습니다. 나머지 25%는 통째로 학습합니다. | **바뀜** |
+| `--gb206 linear8-dense` | 행렬곱을 8비트로 계산합니다([MXFP8](MXFP8.md)). 5060 Ti의 1K에서 24~31% 단축. 어텐션 비중이 큰 고해상도에서는 이득이 작습니다. | **바뀜** (손실) |
+
+활성값용 RAM의 기본 상한(13,312 MiB)은 16GB 카드에 맞춘 값입니다. `--big-vram` 없이는 96GB 카드에서도 3072²를 재계산합니다.
+
+| 입력 | 중간값 전체 | 기본값 | `--big-vram` |
 |---|---:|---|---|
 | 1K, 2K | 12, 45 GiB | 전부 VRAM, 재계산 없음 | 같음 |
 | 3072² | 101 GiB | **재계산** | **재계산 없음** (VRAM 약 70% + RAM) |
@@ -42,17 +50,19 @@
 ```bash
 cd experiments/uhd
 python build_kernel.py && python build_kernel.py --blackwell
-export MOSS_RUNS=/영구볼륨/style MOSS_CACHED=0 MOSS_STATS=1 MOSS_RAM=32768
+export MOSS_RUNS=/영구볼륨/style MOSS_CACHED=0 MOSS_STATS=1
 
 # 3072² 이미지 두세 장만 담은 custom.toml로 확인
-bash run.sh 0 custom boost 18 probe3k --blackwell --audit 6
-bash run.sh 0 custom boost 18 probe3k_save --blackwell --epochs 1
+bash run.sh 0 custom boost 18 probe3k --blackwell --big-vram --audit 6
+bash run.sh 0 custom boost 18 probe3k_save --blackwell --big-vram --crop 2048 --epochs 1
 grep -o '"rows": [0-9]*\|"local": [a-z0-9]*' "$MOSS_RUNS/probe3k_save/stream.jsonl" | tail -4
 
 # 전체 custom.toml로 본 학습
-bash run.sh 0 custom boost 18 style1 --blackwell --rank 32 --epochs 2 \
+bash run.sh 0 custom boost 18 style1 --blackwell --big-vram --crop 2048 --rank 32 --epochs 2 \
   --noise-levels pretrain --save-every-steps 250 --save-state
 ```
+
+`--audit`은 원래 VRAM을 13,600 MiB로 제한합니다. `--big-vram`을 함께 주면 제한하지 않습니다. 이 옵션 없이 잰 시간은 96GB 카드의 속도가 아닙니다.
 
 `local`이 숫자면 재계산 없는 빠른 경로이고 `null`이면 RAM이 모자라 재계산한 것입니다. 스텝 시간은 `results/probe3k.json`에서 확인하세요.
 
@@ -65,9 +75,20 @@ CUDA 코어 수(4070 Ti SUPER 8,448개, PRO 6000 24,064개)로 환산한 거친 
 | 1K 1만 장 | 약 1~1.5시간 |
 | 1K 1만 장 + 3072² 1,000장 | 약 4~5시간 |
 | 1K 1만 장 + 3072² 3,000장 | 약 9~12시간 |
+| 위와 같음, `--crop 2048` | **약 4.5~6시간** |
 | 3072² 1만 장 | 약 25~36시간 |
+| 위와 같음, `--crop 2048` | **약 12~16시간** |
 
-캐시 생성은 제외했습니다. 이 카드에서는 3072² 비중을 늘릴 여유가 있으므로 **3072² 2,000~3,000장**을 권합니다. 전체를 3072²로 돌리는 것은 섞은 결과에서 질감이 부족할 때 고려하세요.
+3072² 한 스텝은 약 9~13초, 2048² 창은 약 2.6~3.3초로 계산했습니다. `--big-vram`의 스왑 제거와 헤드 수 선택이 줄이는 시간은 카드에서 재기 전에는 알 수 없어 넣지 않았습니다. PCIe가 느린 서버의 1K 학습일수록 이득이 큽니다.
+
+### 크롭 학습의 근거와 한계
+
+- 어텐션 비용은 토큰 수의 제곱에 비례합니다. 2048² 창은 3072²의 44% 토큰이라 스텝이 약 4배 빨라집니다. 1K 이미지에는 영향이 없습니다.
+- [Patch Diffusion](https://arxiv.org/abs/2304.12526)(NeurIPS 2023)은 무작위 크롭과 좌표 조건으로 학습 시간을 절반으로 줄이면서 품질을 유지했다고 보고했습니다. 처음부터 학습한 작은 모델의 결과이며 MOSS LoRA에서 확인한 것은 아닙니다.
+- 창은 화면 전체의 구도와 창 밖의 내용을 보지 못합니다. 캡션도 전체 이미지의 것입니다. 붓질과 질감은 창으로, 구도는 1K 전체 이미지와 25%의 통째 3072²로 배우게 하는 구성입니다. 큰 화면에서 구도가 무너지면 `--crop-rate 0.5`로 낮추세요.
+- `--crop 1536`은 더 빠르지만 문맥이 더 줄어듭니다.
+
+시간에 캐시 생성은 제외했습니다. 이 카드에서는 3072² 비중을 늘릴 여유가 있으므로 **3072² 2,000~3,000장**을 권합니다. 전체를 3072²로 돌리는 것은 섞은 결과에서 질감이 부족할 때 고려하세요.
 
 ## VRAM에 맞는 경로 고르기 (6~16GB 카드)
 

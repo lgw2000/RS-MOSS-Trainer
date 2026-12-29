@@ -85,6 +85,8 @@ class Graph:
         self.plans = {}
         self.plan = None
         self.tail = 1
+        self.roomy = 0
+        self.scratch = None
         self.layout_reserve = int(os.getenv("MOSS_LAYOUT_RESERVE_MIB", "0")) * MiB
         if self.layout_reserve < 0:
             raise ValueError("MOSS_LAYOUT_RESERVE_MIB must be nonnegative")
@@ -96,6 +98,9 @@ class Graph:
     def reset(self):
         self.row = self.weights.start(self, "r")
         self.row.update(chunk=self.chunk, returned=0, flash=0, local_bytes=0, derived=0)
+        if self.roomy:
+            # w_raw and w_sent then count copies inside VRAM, not PCIe traffic.
+            self.row["weights_in_vram"] = self.roomy
         self.active = 0
         self.ready = {}
 
@@ -236,6 +241,8 @@ class Graph:
         budget = min(ceiling, free + torch.cuda.memory_reserved(self.device))
         budget -= torch.cuda.memory_allocated(self.device)
         budget -= self.layout_reserve
+        if self.scratch is not None:
+            budget -= self.scratch(n)
         if self.bank is not None and self.rank % 32:
             # Native SiTU backward and non-aligned LoRA GEMMs need separate temporaries.
             budget -= 1024 * MiB
@@ -383,7 +390,7 @@ class Graph:
 
 
 @contextmanager
-def activate(model, *, split, projection=None):
+def activate(model, *, split, projection=None, roomy=False):
     from rs_moss import routing
 
     from . import cached, ffn, joint, rank32
@@ -419,12 +426,27 @@ def activate(model, *, split, projection=None):
             with torch.autocast('cuda', enabled=False):
                 graph.bank.prepare(model)
         graph.counters = hits
+        groups = {}
+        if roomy:
+            from . import roomy as big
+
+            sms = torch.cuda.get_device_properties(model.device).multi_processor_count
+            graph.roomy = big.keep_weights(weights, graph.bank)
+            print(f"--big-vram: {graph.roomy / 2**30:.1f} GiB of swapped weights stay in VRAM", flush=True)
+            graph.scratch = lambda n: big.scratch(n, (sms + 23) // 24, sms)  # policy.partitions
 
         def variant(kernel, n, name):
             runner = routing.variant(kernel, n, name)
             if name == "wide" and layout.streamable(n, runner.splits):
                 hits["producer_" + str(n)] += 1
-                grouped = Producer(runner, n)
+                if roomy:
+                    # Neighbouring lengths share a choice. qualify() still checks every length.
+                    key = (n + 127) // 128
+                    if key not in groups:
+                        groups[key] = big.tune(runner, n, lambda heads: Producer(runner, n, heads), sms, hits)
+                    grouped = Producer(runner, n, groups[key])
+                else:
+                    grouped = Producer(runner, n)
                 hits["ds_heads_" + str(n)] = grouped.heads
                 return grouped
             return runner

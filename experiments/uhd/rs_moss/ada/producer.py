@@ -12,7 +12,7 @@ from .layout import head_group, streamable
 
 
 class Producer(Waves):
-    def __init__(self, kernel, n):
+    def __init__(self, kernel, n, heads=None):
         self.__dict__.update(kernel.__dict__)
         sms = torch.cuda.get_device_properties(self.device).multi_processor_count
         self.n = n
@@ -27,6 +27,8 @@ class Producer(Waves):
                 if nr * nr * width * 2 <= 272 * 2**20:
                     self.heads = width
                     break
+        if heads is not None:
+            self.heads = heads
         self.config = (1, 64, 64, 8, 1, 64, 4, 4, True)
         self.prod = ct.CDLL(str(Path(__file__).resolve().parents[1] / "build" / "ada_dstream.so"))
         info = (ct.c_int * 4)()

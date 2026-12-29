@@ -55,7 +55,16 @@ def options(argv=None):
     )
     p.add_argument("--gb206", "--moss-gb206", choices=("exact", "linear8", "linear8-cal", "linear8-pack", "linear8-dense"),
                    help="Blackwell LoRA only. linear8 modes use lossy MXFP8 forward and input gradients.")
+    p.add_argument("--big-vram", action="store_true",
+                   help="With --blackwell or --ada-1k on a 48 GB or larger card: use spare VRAM for speed. Same results.")
+    p.add_argument("--crop", type=positive, metavar="PIXELS",
+                   help="Train larger images on random windows of this size, at their true position. Changes results.")
+    p.add_argument("--crop-rate", type=float, default=0.75, help="Share of those images to crop (default 0.75)")
     a = p.parse_args(argv)
+    if a.big_vram and not (a.blackwell or a.ada_1k):
+        p.error("--big-vram requires --blackwell or --ada-1k")
+    if a.crop and (a.crop < 256 or a.crop % 16) or not 0 < a.crop_rate <= 1:
+        p.error("--crop must be a multiple of 16 from 256, with --crop-rate above 0 and at most 1")
     if a.gb206 and not a.blackwell:
         p.error("--gb206 requires --blackwell")
     a.single_pass = a.ada_1k or a.blackwell
@@ -234,6 +243,8 @@ def main():
     a = options()
     if a.single_pass:
         from rs_moss import ada
+        if a.big_vram:
+            os.environ.setdefault("MOSS_RAM", "32768")
         ada.configure(os.environ)
     control = os.getenv("MOSS_STOCK_STREAM") == "1"
     if control and (a.mode != "stock" or not a.audit or a.native_backward or
@@ -271,6 +282,10 @@ def main():
             raise SystemExit(f"Boost requires {BOOST_REQUIREMENT}")
         if a.single_pass:
             ada.check_device(torch, blackwell=a.blackwell)
+            if a.big_vram:
+                from rs_moss.ada.roomy import MIN_VRAM
+                if torch.cuda.get_device_properties(0).total_memory < MIN_VRAM:
+                    raise SystemExit("--big-vram needs a card with at least 40 GiB")
         if a.gb206:
             from rs_moss.ada.gb206 import Projection
             projection = Projection(a.gb206)
@@ -278,7 +293,8 @@ def main():
                 print(f"Blackwell 손실 가속 {a.gb206} · MXFP8 changes training results", flush=True)
         if available() < 28000 * 2**20:
             raise SystemExit("Need at least 28000 MiB available system RAM to start Boost")
-    if a.audit or 'MOSS_LIMIT' in os.environ:
+    # Audits default to a 16 GB card's budget. --big-vram measures the card as it will train.
+    if (a.audit and not a.big_vram) or 'MOSS_LIMIT' in os.environ:
         torch.cuda.set_per_process_memory_fraction(
             min(1.0, int(os.getenv("MOSS_LIMIT","13600")) * 2**20 / torch.cuda.get_device_properties(0).total_memory)
         )
@@ -323,10 +339,23 @@ def main():
     from rs_moss.alpha_export import AlphaExportMixin
 
     snapshots = midrun.Snapshots(a.output, args.output_name)
+    windows = None
+    if a.crop:
+        from rs_moss.window import Windows
+        windows = Windows(a.crop, a.crop_rate)
 
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None
         position_registered = False
+
+        def shift_scale_latents(self, args, latents):
+            latents = super().shift_scale_latents(args, latents)
+            return latents if windows is None else windows.pick(latents)
+
+        def update_metadata(self, metadata, args):
+            super().update_metadata(metadata, args)
+            if windows is not None:
+                metadata.update(ss_moss_crop=a.crop, ss_moss_crop_rate=a.crop_rate)
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -365,6 +394,8 @@ def main():
                 handle = accelerator.register_save_state_pre_hook(record_position)
                 stack.callback(handle.remove)
                 self.network = accelerator.unwrap_model(network)
+                if windows is not None:
+                    stack.enter_context(windows.attach(accelerator.unwrap_model(unet).rope))
                 self.position_registered = True
             if not fast and os.getenv("MOSS_HOST")=="1" and not getattr(self,"host_setup",False):
                 from rs_moss.reference import host_inputs
@@ -383,7 +414,8 @@ def main():
                 with isolate_probes():
                     self.cycle = stack.enter_context(
                         activate(accelerator.unwrap_model(unet), split=not a.native_backward,
-                                 **({"projection": projection} if projection is not None else {}))
+                                 **({"projection": projection} if projection is not None else {}),
+                                 **({"roomy": True} if a.big_vram else {}))
                     )
 
         def sample_images(self, accelerator, args, epoch, global_step, *rest, **kw):

@@ -1,4 +1,4 @@
-"""CPU check of --save-every-steps against the real sd-scripts training loop.
+"""CPU check of --save-every-steps and --crop against the real sd-scripts training loop.
 
 Runs train.py's own Trainer with a toy network, real datasets, Accelerate and AdamW.
 A run resumed from the middle of an epoch must see the same images, captions, flips
@@ -65,6 +65,7 @@ class Frozen(torch.nn.ParameterList):
 
     def __init__(self):  # sd-scripts reads the third parameter
         super().__init__(torch.zeros(1) for _ in range(3))
+        self.rope = torch.nn.Identity()
 
     def enable_gradient_checkpointing(self):
         pass
@@ -102,6 +103,9 @@ def toy_trainer(log):
         def get_text_encoding_strategy(self, args):
             return base.TextEncodingStrategy()
 
+        def shift_scale_latents(self, args, latents):
+            return latents
+
         def sample_images(self, *args):
             pass
 
@@ -109,7 +113,10 @@ def toy_trainer(log):
             return {}
 
         def process_batch(self, batch, text_encoders, unet, network, *args, **kwargs):
-            image = batch["images"][0].float()
+            # MOSS crops here. The toy's images stand in for latents.
+            image = self.shift_scale_latents(args, batch["images"].float())[0]
+            if image.shape != batch["images"][0].shape and "forward" not in vars(unet.rope):
+                raise RuntimeError("cropped without matching positions")
             tokens = batch["input_ids_list"][0].float().flatten()
             # The same kinds of draws as MOSS: device noise, then a CPU noise level.
             noise = torch.randn_like(image)
@@ -254,6 +261,40 @@ caption_dropout_rate = 0.3
             _, stock = self.run_training("stock_order", epochs=1)
         self.assertEqual(stock, self.full_log[:IMAGES * REPEATS])
         self.assertIs(torch.utils.data.dataloader.RandomSampler, RandomSampler)
+
+    def test_resume_with_crop(self):
+        # 256 pixels at 4 per "token" are 64 tokens, so the 64x96 images are cropped.
+        crop = "--crop", "256", "--crop-rate", "0.5"
+        with patch("rs_moss.window.PATCH", 4), patch("rs_moss.midrun.shutil.rmtree"):
+            full, whole_log = self.run_training("crop", *crop, "--save-every-steps", "5")
+            self.assertNotEqual(whole_log, self.full_log)
+            for step in (5, 15, 40):
+                with self.subTest(step=step):
+                    state = full / f"moss_lora-step{step:08d}-state"
+                    resumed, log = self.run_training(f"crop{step}", *crop, "--resume", str(state))
+                    self.assertEqual(log, whole_log[step:])
+                    self.assertEqual(self.weights(resumed / "moss_lora.safetensors"),
+                                     self.weights(full / "moss_lora.safetensors"))
+
+    def test_crop_in_real_model(self):
+        """A window gets the same positions, noisy input and target as that part of the whole image."""
+        from library import moss_image_models as models
+        from rs_moss.window import Windows
+
+        rope = models.MossImageRoPE(128, 10000.0)
+        lens = torch.tensor([7])
+        height, width, side = 20, 28, 16
+        whole = rope(height, width, 9, lens)
+        windows = Windows(side * 16, 1.0)
+        latents = torch.arange(height * width).view(1, 1, height, width)
+        with windows.attach(rope):
+            for _ in range(20):
+                part = windows.pick(latents)
+                got = rope(side, side, 9, lens)
+                self.assertTrue(torch.equal(got[:, :side * side], whole[:, part.flatten()]))
+                self.assertTrue(torch.equal(got[:, side * side:], whole[:, height * width:]))
+                self.assertTrue(got.is_contiguous() and part.is_contiguous())
+        self.assertTrue(torch.equal(rope(height, width, 9, lens), whole))
 
     def test_changed_dataset(self):
         state = self.full / "moss_lora-step00000036-state"
