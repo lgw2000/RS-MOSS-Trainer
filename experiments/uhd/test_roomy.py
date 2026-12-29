@@ -142,13 +142,13 @@ class WindowTests(unittest.TestCase):
                 if out.shape == latents.shape:
                     whole += 1
                 else:
-                    self.assertEqual(out.shape[-2:], (16, 16))
+                    self.assertEqual(out.shape[-2:], (12, 20))  # 24x40 at the area of 16x16
                     seen.add((out[0, 0, 0, 0].item(), out[0, 1, 0, 0].item()))
                 # Sampling images between steps must not reuse the last window.
                 self.assertEqual(rope(3, 4, 1, None).shape[1], 13)
         self.assertTrue(650 < whole < 850)
-        self.assertEqual({y for y, _ in seen}, set(range(9)))
-        self.assertEqual({x for _, x in seen}, set(range(25)))
+        self.assertEqual({y for y, _ in seen}, set(range(13)))
+        self.assertEqual({x for _, x in seen}, set(range(21)))
         self.assertNotIn("forward", vars(rope))
 
     def test_small_images_stay_whole(self):
@@ -157,8 +157,7 @@ class WindowTests(unittest.TestCase):
         latents = torch.zeros(1, 1, 64, 64)
         self.assertIs(windows.pick(latents), latents)
         self.assertTrue(torch.equal(state, torch.get_rng_state()))
-        # Only the long side of a narrow bucket is cut.
-        self.assertEqual(windows.pick(torch.zeros(1, 1, 96, 384)).shape[-2:], (96, 128))
+        self.assertEqual(windows.pick(torch.zeros(1, 1, 96, 384)).shape[-2:], (64, 256))
 
     def test_empty_areas_are_avoided(self):
         # A drawing in one corner of a flat background, with slight noise on the background.

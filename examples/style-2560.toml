@@ -1,0 +1,23 @@
+# Style LoRA for --schedule, such as 2560:3,3072:1. See experiments/uhd/STYLE_3K.md
+# One folder is enough. --schedule sets the resolution and picks buckets with each
+# image's own aspect ratio, so there is no resolution here.
+[general]
+caption_extension = ".txt"
+shuffle_caption = false
+enable_bucket = true
+bucket_no_upscale = true
+bucket_reso_steps = 16
+
+[[datasets]]
+batch_size = 1
+
+[[datasets.subsets]]
+image_dir = "/absolute/path/to/images"
+num_repeats = 1
+
+# Transparent PNGs only, in their own folder. Their transparent areas stay out of the loss.
+# Also pass --background white. Remove the comment marks to use this.
+# [[datasets.subsets]]
+# image_dir = "/absolute/path/to/transparent_images"
+# num_repeats = 1
+# alpha_mask = true

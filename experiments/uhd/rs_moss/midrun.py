@@ -22,6 +22,8 @@ NAME = "data_position.json"
 class Sampler(RandomSampler):
     """Stock permutation, with a record of where it started and what was fetched."""
 
+    plan, epoch = None, 0  # --schedule
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.saved = None
@@ -43,18 +45,20 @@ class Sampler(RandomSampler):
                 raise ValueError(f"The dataset has {len(order)} items, the saved run had {saved['items']}")
             torch.set_rng_state(_tensor(saved["torch"]))
             _set_python(saved["before"])
+        epoch, self.epoch = self.epoch, self.epoch + 1
         self.pulled = skip
         for index in order[skip:]:
             self.before = _get_python()
             self.pulled += 1
-            yield index
+            yield index if self.plan is None else self.plan.index(epoch, index)
 
     def position(self, done):
         n = len(self)
         # The loader stays one item ahead, except at the end of an epoch.
         if not 0 < done <= n or self.pulled != min(done + 1, n):
             raise RuntimeError(f"Unexpected data position: {done} trained, {self.pulled} fetched of {n}")
-        return dict(items=n, done=done, start=_hex(self.start),
+        extra = {} if self.plan is None else {"schedule": self.plan.text}
+        return dict(extra, items=n, done=done, start=_hex(self.start),
                     torch=_hex(torch.get_rng_state()), before=self.before)
 
 
@@ -78,14 +82,16 @@ def _set_python(state):
 
 
 @contextmanager
-def tracked(saved=None):
+def tracked(saved=None, plan=None, epoch=0):
     """Make shuffling loaders built inside use Sampler. Yields the list of them."""
     made = []
+    if saved is not None and saved.get("schedule") != (None if plan is None else plan.text):
+        raise ValueError(f"The saved run used --schedule {saved.get('schedule')}. Resume with the same one")
 
     class Tracked(Sampler):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.saved = saved
+        def __init__(self, data, *args, **kwargs):
+            super().__init__(data if plan is None else range(len(plan)), *args, **kwargs)
+            self.saved, self.plan, self.epoch = saved, plan, epoch
             if made:
                 raise RuntimeError("Expected a single shuffled training loader")
             made.append(self)

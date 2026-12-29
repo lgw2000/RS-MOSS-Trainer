@@ -58,8 +58,10 @@ def options(argv=None):
     p.add_argument("--big-vram", action="store_true",
                    help="With --blackwell or --ada-1k on a 48 GB or larger card: use spare VRAM for speed. Same results.")
     p.add_argument("--crop", type=positive, metavar="PIXELS",
-                   help="Train larger images on random windows of this size, at their true position. Changes results.")
+                   help="Train larger images on random windows of this area and their own aspect ratio, at their true position. Changes results.")
     p.add_argument("--crop-rate", type=float, default=0.75, help="Share of those images to crop (default 0.75)")
+    p.add_argument("--schedule", metavar="PLAN",
+                   help="Resolution of each image per epoch, such as 2560:3,3072:1. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -67,6 +69,12 @@ def options(argv=None):
         p.error("--big-vram requires --blackwell or --ada-1k")
     if a.crop and (a.crop < 256 or a.crop % 16) or not 0 < a.crop_rate <= 1:
         p.error("--crop must be a multiple of 16 from 256, with --crop-rate above 0 and at most 1")
+    if a.schedule:
+        from rs_moss.schedule import parse
+        try:
+            parse(a.schedule)
+        except ValueError as exc:
+            p.error(f"--schedule: {exc}")
     if a.background:
         from PIL import ImageColor
         try:
@@ -348,7 +356,14 @@ def main():
     from rs_moss.alpha_export import AlphaExportMixin
 
     snapshots = midrun.Snapshots(a.output, args.output_name)
-    windows = None
+    windows = plan = None
+    if a.schedule:
+        from rs_moss import schedule
+        plan = schedule.Plan(a.schedule, a.epochs, a.seed)
+        with a.dataset.open("rb") as f:
+            spec = schedule.expand(tomllib.load(f), plan.entries)
+        args.dataset_config = str(a.output / "schedule.json")
+        Path(args.dataset_config).write_text(json.dumps(spec, indent=1, ensure_ascii=False))
     if a.crop:
         from rs_moss.window import Windows
         windows = Windows(a.crop, a.crop_rate)
@@ -368,8 +383,10 @@ def main():
 
         def update_metadata(self, metadata, args):
             super().update_metadata(metadata, args)
-            if windows is not None:
+            if a.crop:
                 metadata.update(ss_moss_crop=a.crop, ss_moss_crop_rate=a.crop_rate)
+            if plan is not None:
+                metadata["ss_moss_schedule"] = plan.text
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -383,6 +400,8 @@ def main():
         def assert_extra_args(self, args, train_dataset_group, val_dataset_group):
             if val_dataset_group is not None:
                 raise ValueError("Validation datasets are unsupported in this profile")
+            if plan is not None:
+                plan.bind(train_dataset_group)
             if resumed_steps:
                 # Inside an epoch, its own shuffle has already happened as well.
                 restore_epoch_order(train_dataset_group, completed + bool(inside))
@@ -462,7 +481,7 @@ def main():
         if a.background:
             from rs_moss import background
             background.install(stack, a.background)
-        samplers = stack.enter_context(midrun.tracked(position))
+        samplers = stack.enter_context(midrun.tracked(position, plan, completed))
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))

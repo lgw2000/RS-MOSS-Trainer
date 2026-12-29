@@ -1,0 +1,80 @@
+"""CPU tests for --schedule. check_midrun.py runs it through real sd-scripts datasets."""
+from collections import Counter
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import train
+from rs_moss.schedule import Plan, cycle, expand, parse
+
+FILES = [x for key in ("dit", "text-encoder", "vae", "dataset", "output") for x in ("--" + key, "x")]
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse("2560:3, 3072"), [(2560, 3), (3072, 1)])
+        for bad in ("", "2560:0", "2561", "128", "3072:1,3072:2", "2560x:1", "2560:1.5", "3072:-1"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                parse(bad)
+            with self.subTest(bad), self.assertRaises(SystemExit), patch("sys.stderr"):
+                if not bad:
+                    raise SystemExit
+                train.options([*FILES, "--mode", "stock", "--schedule", bad])
+
+    def test_cycle_is_spread_out(self):
+        self.assertEqual(Counter(cycle(parse("1024:5,2560:4,3072:1"))), {0: 5, 1: 4, 2: 1})
+        slots = cycle(parse("2560:3,3072:1"))
+        self.assertEqual(sorted(slots), [0, 0, 0, 1])
+        slots = cycle(parse("2560:4,3072:2")) * 2
+        self.assertEqual({b - a for a, b in zip(*[[i for i, s in enumerate(slots) if s][k:] for k in (0, 1)])}, {3})
+
+    def test_expand(self):
+        spec = {"general": {"enable_bucket": True, "max_bucket_reso": 2048},
+                "datasets": [{"resolution": 1, "subsets": [{"image_dir": "x"}]}]}
+        out = expand(spec, parse("2560:3,3072:1"))
+        self.assertEqual([(d["resolution"], d["max_bucket_reso"]) for d in out["datasets"]], [(2560, 2560), (3072, 3072)])
+        self.assertEqual(spec["datasets"][0]["subsets"], [{"image_dir": "x"}])
+        with self.assertRaises(ValueError):
+            expand({"datasets": spec["datasets"]}, parse("3072"))
+
+    def plan(self, text, epochs, images=1000):
+        entries = parse(text)
+        datasets = [SimpleNamespace(
+            image_data={str(i): SimpleNamespace(absolute_path=f"/d/{i}") for i in range(images)},
+            buckets_indices=[SimpleNamespace(bucket_index=0, batch_index=i) for i in range(images)],
+            bucket_manager=SimpleNamespace(buckets=[[str(i) for i in range(images)]]), current_epoch=0,
+        ) for _ in entries]
+        sizes = [images * (i + 1) for i in range(len(entries))]
+        plan = Plan(text, epochs, 42)
+        with patch("builtins.print"):
+            plan.bind(SimpleNamespace(datasets=datasets, cumulative_sizes=sizes))
+        return plan, datasets
+
+    def test_every_image_gets_its_share(self):
+        plan, datasets = self.plan("1024:5,2560:4,3072:1", 10)
+        for epoch in range(3):
+            self.assertEqual(Counter(plan.entry(epoch, i) for i in range(1000)), {0: 500, 1: 400, 2: 100})
+        for i in range(1000):
+            self.assertEqual(Counter(plan.entry(e, i) for e in range(10)), {0: 5, 1: 4, 2: 1})
+        self.assertEqual([len(d.image_data) for d in datasets], [1000, 1000, 1000])
+
+    def test_only_needed_images_are_cached(self):
+        plan, datasets = self.plan("1024:5,2560:4,3072:1", 1)
+        self.assertEqual([len(d.image_data) for d in datasets], [500, 400, 100])
+        for i in range(1000):
+            d, at = divmod(plan.index(0, i), 1000)
+            self.assertIn(str(at), datasets[d].image_data)
+
+    def test_index_follows_reshuffles(self):
+        plan, datasets = self.plan("2560:1,3072:1", 2)
+        path = plan.items[5][0]
+        first = plan.index(0, 5)
+        for d in datasets:
+            d.bucket_manager.buckets[0].reverse()
+            d.current_epoch = 1
+        self.assertEqual(plan.index(0, 5) % 1000, 999 - first % 1000)
+        self.assertEqual(f"/d/{datasets[0].bucket_manager.buckets[0][plan.index(0, 5) % 1000]}", path)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -124,7 +124,7 @@ def toy_trainer(log):
             # The same kinds of draws as MOSS: device noise, then a CPU noise level.
             noise = torch.randn_like(image)
             level = torch.normal(0.0, 1.0, (1,)).sigmoid()
-            log.append((round(image.mean().item(), 6), round(image[..., :8].mean().item(), 6), tokens.tolist(),
+            log.append((tuple(image.shape), round(image.mean().item(), 6), round(image[..., :8].mean().item(), 6), tokens.tolist(),
                         noise[0, 0, 0].item(), level.item()))
             mixed = ((1 - level) * image + level * noise).mean((1, 2))
             wanted = (noise - image).mean((1, 2)) + tokens.mean() / 997
@@ -260,7 +260,7 @@ caption_dropout_rate = 0.3
         self.assertEqual(plain, self.full_log)
         from torch.utils.data import RandomSampler
 
-        with patch.object(midrun, "tracked", side_effect=lambda saved: nullcontext([])):
+        with patch.object(midrun, "tracked", side_effect=lambda *args: nullcontext([])):
             _, stock = self.run_training("stock_order", epochs=1)
         self.assertEqual(stock, self.full_log[:IMAGES * REPEATS])
         self.assertIs(torch.utils.data.dataloader.RandomSampler, RandomSampler)
@@ -278,6 +278,65 @@ caption_dropout_rate = 0.3
                     self.assertEqual(log, whole_log[step:])
                     self.assertEqual(self.weights(resumed / "moss_lora.safetensors"),
                                      self.weights(full / "moss_lora.safetensors"))
+
+    def test_schedule(self):
+        """Real sd-scripts datasets: one resolution per image and epoch, also after a resume."""
+        from collections import Counter, defaultdict
+
+        images = self.root / "scheduled"
+        images.mkdir()
+        rng = np.random.default_rng(1)
+        sizes = [(400, 400), (600, 400), (400, 600), (900, 380), (384, 384), (500, 450), (640, 420), (200, 300)]
+        for i, size in enumerate(sizes):
+            Image.fromarray(rng.integers(0, 256, (*size[::-1], 3), dtype=np.uint8)).save(images / f"{i}.png")
+            (images / f"{i}.txt").write_text("x" * (i + 1))
+        data = self.root / "scheduled.toml"
+        data.write_text(f"""
+[general]
+caption_extension = ".txt"
+enable_bucket = true
+bucket_no_upscale = true
+bucket_reso_steps = 16
+[[datasets]]
+[[datasets.subsets]]
+image_dir = "{images}"
+num_repeats = 1
+""")
+        from library.dataset import BucketManager
+
+        entries = {256: 2, 320: 1, 384: 1}
+        expected = {i: Counter() for i in range(len(sizes))}
+        for i, size in enumerate(sizes):
+            for area, weight in entries.items():
+                (w, h), _, _ = BucketManager(True, (area, area), None, None, 16).select_bucket(*size)
+                expected[i][h, w] += weight
+                self.assertLess(abs(w / h - size[0] / size[1]) / (size[0] / size[1]), 0.07)
+        extra = "--schedule", "256:2,320:1,384:1"
+        with patch.object(type(self), "data", data), patch("rs_moss.midrun.shutil.rmtree"):
+            full, log = self.run_training("plan", *extra, "--save-every-steps", "3", "--save-state", epochs=5)
+            self.assertEqual(len(log), 5 * len(sizes))
+            views = defaultdict(list)
+            for epoch in range(5):
+                rows = log[epoch * len(sizes):(epoch + 1) * len(sizes)]
+                self.assertEqual(sorted(r[3][1] for r in rows), list(range(1, len(sizes) + 1)))
+                for r in rows:
+                    views[int(r[3][1]) - 1].append(r[0][1:])
+            for i, seen in views.items():
+                self.assertEqual(Counter(seen[:4]), expected[i])
+                self.assertEqual(seen[4], seen[0])
+            for step in (3, 9, 24, 27):
+                with self.subTest(step=step):
+                    state = full / f"moss_lora-step{step:08d}-state"
+                    resumed, part = self.run_training(f"plan{step}", *extra, "--resume", str(state), epochs=5)
+                    self.assertEqual(part, log[step:])
+                    self.assertEqual(self.weights(resumed / "moss_lora.safetensors"),
+                                     self.weights(full / "moss_lora.safetensors"))
+            _, part = self.run_training("plan_epoch", *extra, "--resume",
+                                        str(full / "moss_lora-000002-state"), epochs=5)
+            self.assertEqual(part, log[2 * len(sizes):])
+            with self.assertRaises(ValueError):
+                self.run_training("plan_other", "--schedule", "256:1,384:1", "--resume",
+                                  str(full / "moss_lora-step00000009-state"), epochs=5)
 
     def test_background(self):
         from contextlib import ExitStack
@@ -306,9 +365,10 @@ caption_dropout_rate = 0.3
         with windows.attach(rope):
             for _ in range(20):
                 part = windows.pick(latents)
-                got = rope(side, side, 9, lens)
-                self.assertTrue(torch.equal(got[:, :side * side], whole[:, part.flatten()]))
-                self.assertTrue(torch.equal(got[:, side * side:], whole[:, height * width:]))
+                self.assertEqual(part.shape[-2:], (13, 18))  # 20x28 at the area of 16x16
+                got = rope(*part.shape[-2:], 9, lens)
+                self.assertTrue(torch.equal(got[:, :part.numel()], whole[:, part.flatten()]))
+                self.assertTrue(torch.equal(got[:, part.numel():], whole[:, height * width:]))
                 self.assertTrue(got.is_contiguous() and part.is_contiguous())
         self.assertTrue(torch.equal(rope(height, width, 9, lens), whole))
 

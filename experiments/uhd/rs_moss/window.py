@@ -51,9 +51,11 @@ class Windows:
         """Crop DiT latents [B, C, H, W], or return them whole."""
         self.window = None
         height, width = latents.shape[-2:]
-        h, w = min(self.side, height), min(self.side, width)
-        if (h, w) == (height, width):
+        if height * width <= self.side**2:
             return latents
+        # Like a bucket of that resolution: the same area, with this image's aspect ratio.
+        scale = self.side / (height * width) ** 0.5
+        h, w = max(1, int(height * scale)), max(1, int(width * scale))
         # The CPU generator is part of saved states, so resumed runs pick the same windows.
         use, where = torch.rand(2).tolist()
         if use >= self.rate:
