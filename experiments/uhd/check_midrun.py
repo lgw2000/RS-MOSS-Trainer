@@ -114,7 +114,10 @@ def toy_trainer(log):
 
         def process_batch(self, batch, text_encoders, unet, network, *args, **kwargs):
             # MOSS crops here. The toy's images stand in for latents.
+            batch["alpha_masks"] = batch["images"][:, 0].float()
             image = self.shift_scale_latents(args, batch["images"].float())[0]
+            if not torch.equal(batch["alpha_masks"][0], image[0]):
+                raise RuntimeError("mask and image windows differ")
             if image.shape != batch["images"][0].shape and "forward" not in vars(unet.rope):
                 raise RuntimeError("cropped without matching positions")
             tokens = batch["input_ids_list"][0].float().flatten()
@@ -275,6 +278,19 @@ caption_dropout_rate = 0.3
                     self.assertEqual(log, whole_log[step:])
                     self.assertEqual(self.weights(resumed / "moss_lora.safetensors"),
                                      self.weights(full / "moss_lora.safetensors"))
+
+    def test_background(self):
+        from contextlib import ExitStack
+        from library import caching, utils
+        from rs_moss import background
+
+        original = utils.load_image
+        self.assertIs(caching.load_image, original)
+        with ExitStack() as stack:
+            background.install(stack, "white")
+            self.assertIsNot(utils.load_image, original)
+            self.assertIs(caching.load_image, utils.load_image)
+        self.assertIs(caching.load_image, original)
 
     def test_crop_in_real_model(self):
         """A window gets the same positions, noisy input and target as that part of the whole image."""

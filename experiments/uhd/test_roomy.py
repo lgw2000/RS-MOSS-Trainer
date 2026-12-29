@@ -1,17 +1,21 @@
 """CPU tests for --big-vram and --crop. Kernels and timings need a GPU."""
 from collections import Counter
 from contextlib import nullcontext
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from PIL import Image
 import torch
 
 import train
 from rs_moss.ada import roomy
 from rs_moss.ada.layout import layout
 from rs_moss.policy import Unsupported
-from rs_moss.window import Windows
+from rs_moss.background import loader
+from rs_moss.window import Windows, content, positions
 
 GiB = 1 << 30
 FILES = [x for key in ("dit", "text-encoder", "vae", "dataset", "output") for x in ("--" + key, "x")]
@@ -124,10 +128,10 @@ class WindowTests(unittest.TestCase):
 
         rope, seen = Rope(), set()
         windows = Windows(16 * 16, 0.75)
-        torch.manual_seed(0)
+        torch.manual_seed(1)
         whole = 0
         with windows.attach(rope):
-            for _ in range(400):
+            for _ in range(3000):
                 height, width = 24, 40
                 h, w = torch.meshgrid(torch.arange(height), torch.arange(width), indexing="ij")
                 latents = torch.stack((h, w))[None]
@@ -142,7 +146,7 @@ class WindowTests(unittest.TestCase):
                     seen.add((out[0, 0, 0, 0].item(), out[0, 1, 0, 0].item()))
                 # Sampling images between steps must not reuse the last window.
                 self.assertEqual(rope(3, 4, 1, None).shape[1], 13)
-        self.assertTrue(60 < whole < 140)
+        self.assertTrue(650 < whole < 850)
         self.assertEqual({y for y, _ in seen}, set(range(9)))
         self.assertEqual({x for _, x in seen}, set(range(25)))
         self.assertNotIn("forward", vars(rope))
@@ -155,6 +159,60 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(torch.equal(state, torch.get_rng_state()))
         # Only the long side of a narrow bucket is cut.
         self.assertEqual(windows.pick(torch.zeros(1, 1, 96, 384)).shape[-2:], (96, 128))
+
+    def test_empty_areas_are_avoided(self):
+        # A drawing in one corner of a flat background, with slight noise on the background.
+        torch.manual_seed(0)
+        latents = 0.01 * torch.randn(1, 8, 48, 48)
+        latents[..., 26:46, 4:24] += torch.randn(1, 8, 20, 20)
+        windows = Windows(24 * 16, 1.0)
+        for _ in range(200):
+            windows.pick(latents)
+            _, _, top, left, h, w = windows.window
+            rows = max(0, min(top + h, 46) - max(top, 26))
+            columns = max(0, min(left + w, 24) - max(left, 4))
+            self.assertGreaterEqual(rows * columns, 0.45 * 400)
+
+    def test_transparency_mask(self):
+        # Hidden colours under transparent pixels have detail but must not attract windows.
+        torch.manual_seed(0)
+        latents = torch.randn(1, 8, 48, 48)
+        mask = torch.zeros(1, 768, 768)
+        mask[:, :320] = 1
+        windows = Windows(24 * 16, 1.0)
+        tops = set()
+        for _ in range(100):
+            windows.batch = batch = {"alpha_masks": mask}
+            windows.pick(latents)
+            _, _, top, left, h, w = windows.window
+            tops.add(top)
+            self.assertTrue(torch.equal(batch["alpha_masks"], mask[:, top * 16:(top + h) * 16, left * 16:(left + w) * 16]))
+        self.assertLessEqual(max(tops), 10)
+        self.assertGreater(len(tops), 3)
+
+    def test_flat_image(self):
+        active = content(torch.zeros(1, 4, 40, 40))
+        self.assertEqual(len(positions(active, 16, 16)), 25 * 25)
+
+    def test_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.png"
+            image = Image.new("RGBA", (4, 2), (0, 0, 0, 0))
+            image.putpixel((0, 0), (255, 0, 0, 255))
+            image.putpixel((1, 0), (0, 0, 0, 128))
+            image.save(path)
+            load = loader(None, "white")
+            self.assertEqual(load(path)[0, :3].tolist(), [[255, 0, 0], [127, 127, 127], [255, 255, 255]])
+            masked = load(path, True)
+            self.assertEqual(masked[0, :3].tolist(), [[255, 0, 0, 255], [127, 127, 127, 128], [255, 255, 255, 0]])
+            Image.new("RGB", (4, 2)).save(path)
+            self.assertEqual(loader(lambda *a: "plain", "white")(path), "plain")
+
+    def test_rank_512_memory(self):
+        # Free VRAM on a 96 GB card after the model, weight copies, LoRA and optimizer.
+        for rank, free in ((32, 83), (128, 77), (256, 70), (512, 56)):
+            self.assertIsNotNone(layout(37000, free * GiB, roomy.host_budget(rank) << 20))
+        self.assertIsNone(layout(37000, 56 * GiB, 48 * GiB))
 
     def test_wrong_size_is_refused(self):
         windows, rope = Windows(256, 1.0), torch.nn.Identity()
@@ -172,7 +230,7 @@ class OptionTests(unittest.TestCase):
         self.assertEqual((a.big_vram, a.crop), (False, None))
         for bad in (["--mode", "boost", "--big-vram"], ["--mode", "stock", "--crop", "2047"],
                     ["--mode", "stock", "--crop", "128"], ["--mode", "stock", "--crop", "2048", "--crop-rate", "0"],
-                    ["--mode", "stock", "--crop", "2048", "--crop-rate", "1.5"]):
+                    ["--mode", "stock", "--crop", "2048", "--crop-rate", "1.5"], ["--mode", "stock", "--background", "whitish"]):
             with self.subTest(bad), self.assertRaises(SystemExit), patch("sys.stderr"):
                 train.options([*FILES, *bad])
 

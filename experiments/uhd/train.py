@@ -60,11 +60,19 @@ def options(argv=None):
     p.add_argument("--crop", type=positive, metavar="PIXELS",
                    help="Train larger images on random windows of this size, at their true position. Changes results.")
     p.add_argument("--crop-rate", type=float, default=0.75, help="Share of those images to crop (default 0.75)")
+    p.add_argument("--background", metavar="COLOUR",
+                   help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
     if a.big_vram and not (a.blackwell or a.ada_1k):
         p.error("--big-vram requires --blackwell or --ada-1k")
     if a.crop and (a.crop < 256 or a.crop % 16) or not 0 < a.crop_rate <= 1:
         p.error("--crop must be a multiple of 16 from 256, with --crop-rate above 0 and at most 1")
+    if a.background:
+        from PIL import ImageColor
+        try:
+            ImageColor.getrgb(a.background)
+        except ValueError:
+            p.error("--background expects a colour such as white or #808080")
     if a.gb206 and not a.blackwell:
         p.error("--gb206 requires --blackwell")
     a.single_pass = a.ada_1k or a.blackwell
@@ -244,7 +252,8 @@ def main():
     if a.single_pass:
         from rs_moss import ada
         if a.big_vram:
-            os.environ.setdefault("MOSS_RAM", "32768")
+            from rs_moss.ada.roomy import host_budget
+            os.environ.setdefault("MOSS_RAM", str(host_budget(a.rank)))
         ada.configure(os.environ)
     control = os.getenv("MOSS_STOCK_STREAM") == "1"
     if control and (a.mode != "stock" or not a.audit or a.native_backward or
@@ -352,6 +361,11 @@ def main():
             latents = super().shift_scale_latents(args, latents)
             return latents if windows is None else windows.pick(latents)
 
+        def process_batch(self, batch, *rest, **kw):
+            if windows is not None:
+                windows.batch = batch
+            return super().process_batch(batch, *rest, **kw)
+
         def update_metadata(self, metadata, args):
             super().update_metadata(metadata, args)
             if windows is not None:
@@ -445,6 +459,9 @@ def main():
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
     with ExitStack() as stack:
+        if a.background:
+            from rs_moss import background
+            background.install(stack, a.background)
         samplers = stack.enter_context(midrun.tracked(position))
         if fast:
             from rs_moss.guard import guard_kernel_check

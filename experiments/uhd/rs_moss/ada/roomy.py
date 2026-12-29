@@ -15,6 +15,11 @@ SCRATCH = 2560 * MiB
 WIDTHS = (1, 2, 3, 4, 6, 8, 12)
 
 
+def host_budget(rank):
+    """MiB of pinned RAM for whole 3072 x 3072 images on a 96 GB card. Higher ranks displace activations."""
+    return 32768 + 60 * max(0, rank - 32)
+
+
 def keep_weights(weights, bank=None):
     """Serve block swaps from VRAM. The ring buffers and their event order do not change."""
     device = weights.off.device
