@@ -27,8 +27,8 @@ cd experiments/uhd
 bash setup.sh && source .venv/bin/activate
 export MOSS_RUNS=/영구볼륨/style MOSS_MODELS=/영구볼륨/models
 cp ../../examples/style-2560.toml "$MOSS_RUNS/custom.toml"   # image_dir를 고치세요
-python tune.py --schedule 2560:75%,3072:25% --rank 128 --background white --check   # 서버와 데이터만 점검
-python tune.py --schedule 2560:75%,3072:25% --rank 128 --background white           # 전체 테스트
+python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white --check   # 서버와 데이터만 점검
+python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white           # 전체 테스트
 ```
 
 `tune.py`가 하는 일:
@@ -39,7 +39,9 @@ python tune.py --schedule 2560:75%,3072:25% --rank 128 --background white       
 4. **저장 시험**: 고른 설정으로 실제로 저장하고, 중간에서 재개한 LoRA를 비교합니다
 5. **결과**: `report.md`에 시간표를, `train.sh`에 고른 학습 명령을 씁니다
 
-8비트 행렬곱은 학습 결과가 달라지므로 시간만 알려주고 고르지 않습니다. `--allow-lossy`를 주면 10% 이상 빠를 때 고릅니다. `--go --max-hours 30`을 주면 모두 통과하고 예상 시간이 30시간 이내일 때 바로 학습을 시작합니다. 해상도 비율과 랭크는 화질에 관한 선택이라 자동으로 바꾸지 않습니다.
+8비트 행렬곱은 학습 결과가 달라지므로 시간만 알려주고 고르지 않습니다. `--allow-lossy`를 주면 10% 이상 빠를 때 고릅니다. `--go --max-hours 30`을 주면 모두 통과하고 예상 시간이 30시간 이내일 때 바로 학습을 시작합니다.
+
+**직접 지정한 값은 고정됩니다.** 명령에 적은 비율, 랭크, 학습률 등은 `$MOSS_RUNS/fixed.json`에 저장되어 다음 실행에도 그대로 적용됩니다. 다른 값을 주면 오류로 멈추고, 메모리가 모자라도 값을 낮추지 않고 실패 이유만 알려줍니다. 바꾸려면 새 값과 함께 `--change-fixed`를 주세요. 도구가 고르는 것은 결과가 같은 속도 설정뿐입니다. 측정할 때 실제로 학습한 크기도 확인해서, 지정한 해상도보다 작게 돌았으면 실패로 처리합니다.
 
 ### 에포크 안에서 해상도 나누기
 
@@ -104,7 +106,7 @@ bash run.sh 0 custom boost 18 probe3k_save --blackwell --big-vram --schedule 256
 grep -o '"rows": [0-9]*\|"local": [a-z0-9]*' "$MOSS_RUNS/probe3k_save/stream.jsonl" | tail -4
 
 # 전체 custom.toml로 본 학습
-bash run.sh 0 custom boost 18 style1 --blackwell --big-vram --schedule 2560:3,3072:1 --rank 128 --epochs 1 \
+bash run.sh 0 custom boost 18 style1 --blackwell --big-vram --schedule 2560:3,3072:1 --rank 512 --epochs 1 \
   --noise-levels pretrain --save-every-steps 1000 --save-state
 ```
 

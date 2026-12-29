@@ -53,7 +53,8 @@ if os.environ["MOSS_CACHED"] == "0":
 if a.audit:
     assert a.audit == 1 or a.audit_warmup >= len(images) and a.epochs * len(images) >= a.audit
     state = fake["state"].get(kind, "same")
-    step = dict(output=state, weights=state, gradients=state, adam=state, reserved_MiB=80000,
+    side = fake.get("side", int(size)) // 8
+    step = dict(shape=[side, side], output=state, weights=state, gradients=state, adam=state, reserved_MiB=80000,
                 transfer=dict(local=None if kind == "boost" else 5))
     (a.output / "audit.json").write_text(json.dumps(dict(mean=fake["seconds"][kind][size], steps=[step] * a.audit)))
 else:
@@ -153,6 +154,40 @@ num_repeats = 2
         subprocess.run(["bash", self.work / "train.sh"], check=True, capture_output=True)
         self.assertTrue((self.runs / "style1/moss_lora.safetensors").is_file())
         self.assertEqual(self.tune("--check"), 2)  # The name is taken now.
+
+    def test_fixed_values_never_change(self):
+        # Even when nothing fits, the user's values stay.
+        everything = [[k, s] for k in SECONDS for s in ("512", "768")]
+        self.assertEqual(self.tune("--lr", "0.0002", "--save-every-steps", "700", fail=[x for x in everything if x[0] != "bigvram"]
+                                   + [["bigvram", "768"]]), 1)
+        self.assertIn("고정한 값은 바꾸지 않았습니다", self.out)
+        for c in self.calls:
+            for key, value in (("--rank", "64"), ("--lr", "0.0002")):
+                self.assertEqual(c["argv"][c["argv"].index(key) + 1], value)
+        before = (self.runs / "fixed.json").read_text()
+        for change in (["--rank", "32"], ["--schedule", "512:50%,768:50%"], ["--allow-lossy", "--lr", "1"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                tune.options(change, self.runs)
+        self.assertEqual((self.runs / "fixed.json").read_text(), before)
+        # Omitted values come back, and the same mixture may be written differently.
+        a = tune.options(["--schedule", "512:3,768:1"], self.runs)
+        self.assertEqual((a.rank, a.lr, a.save_every_steps, a.entries), (64, 0.0002, 700, [(512, 3), (768, 1)]))
+        self.assertNotIn("epochs", a.fixed)
+        a = tune.options(["--rank", "32", "--change-fixed"], self.runs)
+        self.assertEqual((a.rank, a.lr), (32, 0.0002))
+        self.assertEqual(tune.options([], self.runs).rank, 32)
+
+    def test_other_resolutions_are_caught(self):
+        self.assertEqual(self.tune(side=512), 1)
+        self.assertIn("768²가 아니라 512² 면적으로", self.out)
+        self.assertFalse((self.work / "train.sh").exists())
+
+    def test_fixed_values_reach_training(self):
+        self.tune("--lr", "0.0002", "--seed", "7", "--alpha", "16", "--save-every-steps", "700", "--background", "white")
+        script = (self.work / "train.sh").read_text()
+        for text in ("--rank 64", "--lr 0.0002", "--seed 7", "--alpha 16", "--save-every-steps 700", "--background white"):
+            self.assertIn(text, script)
+        self.assertIn("고정한 값: `schedule 512:75%,768:25%`, `rank 64`", self.out)
 
     def test_samples_reach_the_largest_size(self):
         self.tune()

@@ -2,6 +2,9 @@
 
 Settings that keep results bit-identical are compared with the stock trainer and chosen by
 speed. Lossy ones are timed too, but only chosen with --allow-lossy.
+
+Training values given on the command line are the user's choices. They are kept in
+$MOSS_RUNS/fixed.json, apply to every later run, and never change without --change-fixed.
 """
 
 import argparse
@@ -26,14 +29,21 @@ MODELS = ("diffusion_models/moss_image_base_bf16.safetensors", "text_encoders/qw
           "vae/flux2-vae.safetensors")
 
 
-def options(argv=None):
+# Everything else on the command line is a training choice.
+RUN_ONLY = {"name", "gpu", "check", "go", "max_hours", "change_fixed"}
+
+
+def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--schedule", required=True, metavar="PLAN", help="Such as 2560:75%%,3072:25%%")
-    p.add_argument("--rank", type=int, default=128)
+    p.add_argument("--schedule", metavar="PLAN", help="Such as 2560:75%%,3072:25%%")
+    p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
     p.add_argument("--noise-levels", choices=("sigmoid", "pretrain"), default="pretrain")
     p.add_argument("--background", metavar="COLOUR")
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--save-every-steps", type=int, metavar="N", help="Default: about once an hour")
     p.add_argument("--name", default="style1", help="Name of the training run")
     p.add_argument("--gpu", type=int, default=0)
     p.add_argument("--allow-lossy", action="store_true",
@@ -41,18 +51,54 @@ def options(argv=None):
     p.add_argument("--check", action="store_true", help="Only check the server and the dataset")
     p.add_argument("--go", action="store_true", help="Start training in the background when every test passes")
     p.add_argument("--max-hours", type=float, help="Required by --go. Do not start if the estimate is longer")
+    p.add_argument("--change-fixed", action="store_true",
+                   help="Replace fixed values with the ones given now. Only when the user asked for the change")
+    return p
+
+
+def options(argv=None, runs=None):
+    """Parse, then apply and update the user's fixed values."""
+    p, only_given = parser(), parser()
     a = p.parse_args(argv)
+    for action in only_given._actions:
+        action.default = argparse.SUPPRESS
+    given = {k: v for k, v in vars(only_given.parse_args(argv)).items() if k not in RUN_ONLY}
+    path = runs / "fixed.json" if runs else None
+    a.fixed = json.loads(path.read_text()) if path and path.is_file() else {}
+    for key, value in given.items():
+        old = a.fixed.get(key, value)
+        same = old == value
+        if key == "schedule" and not same:
+            try:
+                same = parse(old) == parse(value)
+            except ValueError as exc:
+                p.error(f"--schedule: {exc}")
+        if not same and not a.change_fixed:
+            p.error(f"--{key.replace('_', '-')} is fixed at {old} by the user, not {value}. "
+                    "Ask the user before using --change-fixed")
+    a.fixed |= given
+    vars(a).update(a.fixed)
+    if not a.schedule:
+        p.error("--schedule is required the first time")
     try:
         a.entries = parse(a.schedule)
     except ValueError as exc:
         p.error(f"--schedule: {exc}")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
-    if a.rank < 1 or a.epochs < 1:
-        p.error("--rank and --epochs must be positive")
+    if min(a.rank, a.epochs, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
+        p.error("--rank, --alpha, --epochs, --lr and --save-every-steps must be positive")
     if not (a.name.isascii() and a.name.replace("_", "").isalnum() and a.name == a.name.lower()):
         p.error("--name: use lowercase letters, digits and _")
+    if path:
+        path.write_text(json.dumps(a.fixed, indent=1) + "\n")
     return a
+
+
+def choices(a):
+    """Training options shared by the tests and the real run."""
+    return ["--rank", str(a.rank), "--lr", str(a.lr), "--seed", str(a.seed), *(["--alpha", str(a.alpha)] if a.alpha else []),
+            *(["--background", a.background] if a.background else [])]
 
 
 def device(gpu):
@@ -233,11 +279,9 @@ def sample(images, top, folder, count=4):
 
 
 class Bench:
-    def __init__(self, a, gpu, work, count):
+    def __init__(self, a, gpu, work, count, largest):
         self.a, self.gpu, self.work, self.count = a, gpu, work, count
-        self.stamp = work.name
-        self.common = ["--rank", str(a.rank), *(["--alpha", str(a.alpha)] if a.alpha else []),
-                       *(["--background", a.background] if a.background else [])]
+        self.stamp, self.largest = work.name, largest
 
     def run(self, name, mode, flags, cached=True):
         """One run.sh process. Returns its folder, or the reason it failed."""
@@ -248,7 +292,7 @@ class Bench:
             env["MOSS_LIMIT"] = str(self.gpu["vram"] - 2048)  # Audits otherwise stop at 13,600 MiB.
         print(f"[{datetime.now():%H:%M}] {name}", flush=True)
         done = subprocess.run(["bash", str(ROOT / "run.sh"), str(self.a.gpu), "custom", mode, "18", label,
-                               *self.common, *flags], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                               *choices(self.a), *flags], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if done.returncode:
             return None, done.stdout.strip()[-600:] or f"exit {done.returncode}"
         return self.work / label, None
@@ -262,6 +306,10 @@ class Bench:
             return dict(error=error)
         report = json.loads((folder / "audit.json").read_text())
         last = report["steps"][-1]
+        # Latents are 1/8 of the image. Buckets trim a little, and small images are never enlarged.
+        trained = max(64 * math.prod(s["shape"]) for s in report["steps"])
+        if trained < 0.9 * min(size**2, self.largest):
+            return dict(error=f"{size}²가 아니라 {math.isqrt(trained)}² 면적으로 학습했습니다")
         return dict(seconds=report["mean"], peak=last["reserved_MiB"],
                     recompute=mode == "boost" and last.get("transfer", {}).get("local", 0) is None,
                     state=[[s.get(k) for k in ("output", "weights", "gradients", "adam")] for s in report["steps"]])
@@ -338,19 +386,29 @@ def choose(candidates, results, steps, allow_lossy):
 
 
 def training(a, runs, mode, flags, seconds):
-    every = max(100, round(3600 / seconds / 100) * 100)  # About once an hour.
-    args = [*flags, "--schedule", a.schedule, "--rank", str(a.rank), *(["--alpha", str(a.alpha)] if a.alpha else []),
-            "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
-            *(["--background", a.background] if a.background else []), "--save-every-steps", str(every), "--save-state"]
+    every = a.save_every_steps or max(100, round(3600 / seconds / 100) * 100)  # About once an hour.
+    args = [*flags, "--schedule", a.schedule, *choices(a), "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
+            "--save-every-steps", str(every), "--save-state"]
     return (f"#!/bin/bash\nset -eu\ncd {shlex.quote(str(ROOT))}\n"
             f"export MOSS_RUNS={shlex.quote(str(runs))} MOSS_CACHED=0 MOSS_STATS=1 MOSS_PYTHON={shlex.quote(sys.executable)}\n"
             + "".join(f"export {k}={shlex.quote(os.environ[k])}\n" for k in ("MOSS_MODELS", "MOSS_TOKENIZER") if k in os.environ)
             + f"exec bash run.sh {a.gpu} custom {mode} 18 {a.name} {shlex.join(args)}\n")
 
 
+def defaults(a):
+    return dict(rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+                background=a.background or "없음", seed=a.seed)
+
+
+def show(values):
+    return ", ".join(f"`{k.replace('_', '-')} {v}`" for k, v in values.items()) or "없음"
+
+
 def describe(a, gpu, warn, rows, candidates, results, caching, picked, smoke, script):
     lines = ["# 서버 테스트 결과", "", f"- GPU: {gpu['name']}, SM {gpu['sms']}개, VRAM {gpu['vram']} MiB, 전력 제한 {gpu['power.limit']}W",
-             f"- 조건: `{a.schedule}`, 랭크 {a.rank}, {a.epochs}에포크, 에포크당 {round(sum(r['steps'] for r in rows))}스텝", ""]
+             f"- 고정한 값: {show(a.fixed)}",
+             f"- 정하지 않아 기본값을 쓴 것: {show({k: v for k, v in defaults(a).items() if k not in a.fixed})}",
+             f"- 에포크당 {round(sum(r['steps'] for r in rows))}스텝", ""]
     lines += [f"- ⚠ {w}" for w in warn] + [""] * bool(warn)
     sizes = [r["size"] for r in rows]
     lines += ["| 설정 | " + " | ".join(f"{s}² 초/스텝" for s in sizes) + " | 1에포크 | VRAM 피크 | 결과 |", "|---" * (len(sizes) + 4) + "|"]
@@ -385,10 +443,10 @@ def describe(a, gpu, warn, rows, candidates, results, caching, picked, smoke, sc
 
 
 def main(argv=None):
-    a = options(argv)
     runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
     models = Path(os.environ.get("MOSS_MODELS", ROOT / "models"))
     runs.mkdir(parents=True, exist_ok=True)
+    a = options(argv, runs)
     gpu = device(a.gpu)
     stop, warn, images = check(a, gpu, models, runs)
     print(f"{gpu['name']} · SM {gpu['sms']} · {gpu['vram']} MiB · {gpu['power.limit']}W · driver {gpu['driver_version']} · 이미지 {len(images)}장")
@@ -405,13 +463,14 @@ def main(argv=None):
     rows, _, _ = needs(a, images)
     work = runs / f"tune{datetime.now():%m%d%H%M%S}"
     work.mkdir()
-    bench = Bench(a, gpu, work, sample(images, max(size for size, _ in a.entries), work))
+    count = sample(images, max(size for size, _ in a.entries), work)
+    bench = Bench(a, gpu, work, count, max(math.prod(i["size"]) for i in images))
     candidates = bench.candidates()
     caching, results = {}, {name: {} for name, *_ in candidates}
     for size, _ in a.entries:
         error, caching[size] = bench.prepare(size)
         if error:
-            print(f"✗ {size}² 준비 실패\n{error}")
+            print(f"✗ {size}² 준비 실패. 고정한 값은 바꾸지 않았습니다. 이유를 사용자에게 알리고 정하게 하세요\n{error}")
             return 1
         for name, mode, flags, _ in candidates:
             results[name][size] = bench.audit(name, mode, flags, size)
@@ -434,7 +493,7 @@ def main(argv=None):
                                                       picked=picked, smoke=smoke), indent=1, ensure_ascii=False))
     print("\n" + text + f"\n{work / 'report.md'}")
     if script is None:
-        print("✗ 쓸 수 있는 설정이 없습니다. 위의 실패 이유를 확인하세요")
+        print("✗ 쓸 수 있는 설정이 없습니다. 고정한 값은 바꾸지 않았습니다. 위의 실패 이유를 사용자에게 알리고 정하게 하세요")
         return 1
     if a.go:
         cache = sum(r["cached"] * (caching[r["size"]] or 0) for r in rows) / 3600
