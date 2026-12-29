@@ -280,7 +280,7 @@ caption_dropout_rate = 0.3
                                      self.weights(full / "moss_lora.safetensors"))
 
     def test_schedule(self):
-        """Real sd-scripts datasets: one resolution per image and epoch, also after a resume."""
+        """Real sd-scripts datasets: small phase first, each image once, also after a resume."""
         from collections import Counter, defaultdict
 
         images = self.root / "scheduled"
@@ -306,10 +306,12 @@ num_repeats = 1
 
         entries = {256: 2, 320: 1, 384: 1}
         expected = {i: Counter() for i in range(len(sizes))}
+        shapes = defaultdict(list)
         for i, size in enumerate(sizes):
             for area, weight in entries.items():
                 (w, h), _, _ = BucketManager(True, (area, area), None, None, 16).select_bucket(*size)
                 expected[i][h, w] += weight
+                shapes[i].append((h, w))
                 self.assertLess(abs(w / h - size[0] / size[1]) / (size[0] / size[1]), 0.07)
         extra = "--schedule", "256:2,320:1,384:1"
         with patch.object(type(self), "data", data), patch("rs_moss.midrun.shutil.rmtree"):
@@ -319,6 +321,10 @@ num_repeats = 1
             for epoch in range(5):
                 rows = log[epoch * len(sizes):(epoch + 1) * len(sizes)]
                 self.assertEqual(sorted(r[3][1] for r in rows), list(range(1, len(sizes) + 1)))
+                # Half the images at 256, then a quarter each at 320 and 384.
+                phases = [0] * 4 + [1] * 2 + [2] * 2
+                for r, phase in zip(rows, phases):
+                    self.assertEqual(r[0][1:], shapes[int(r[3][1]) - 1][phase])
                 for r in rows:
                     views[int(r[3][1]) - 1].append(r[0][1:])
             for i, seen in views.items():

@@ -61,7 +61,7 @@ def options(argv=None):
                    help="Train larger images on random windows of this area and their own aspect ratio, at their true position. Changes results.")
     p.add_argument("--crop-rate", type=float, default=0.75, help="Share of those images to crop (default 0.75)")
     p.add_argument("--schedule", metavar="PLAN",
-                   help="Resolution of each image per epoch, such as 2560:3,3072:1. Changes results.")
+                   help="Split each epoch into resolution phases by share, such as 2560:75%%,3072:25%% or 2560:3,3072:1. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)

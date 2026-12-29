@@ -1,5 +1,6 @@
 """CPU tests for --schedule. check_midrun.py runs it through real sd-scripts datasets."""
 from collections import Counter
+import random
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,7 +14,13 @@ FILES = [x for key in ("dit", "text-encoder", "vae", "dataset", "output") for x 
 class ScheduleTests(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(parse("2560:3, 3072"), [(2560, 3), (3072, 1)])
-        for bad in ("", "2560:0", "2561", "128", "3072:1,3072:2", "2560x:1", "2560:1.5", "3072:-1"):
+        same = [(2560, 3), (3072, 1)]
+        for text in ("2560:75%,3072:25%", "2560:0.75,3072:0.25", "2560:6,3072:2", "2560:1.5,3072:0.5"):
+            self.assertEqual(parse(text), same)
+        self.assertEqual(parse("1024:20%, 2560:50%, 3072:30%"), [(1024, 2), (2560, 5), (3072, 3)])
+        self.assertEqual(parse("2560:67%,3072:33%"), [(2560, 67), (3072, 33)])
+        for bad in ("2560:75%,3072:20%", "2560:75%,3072:25", "2560:75%,3072", "2560:0.33333,3072:1", "2560:%",
+                    "", "2560:0", "2561", "128", "3072:1,3072:2", "2560x:1", "2560:1e2", "2560:0.0", "3072:-1"):
             with self.subTest(bad), self.assertRaises(ValueError):
                 parse(bad)
             with self.subTest(bad), self.assertRaises(SystemExit), patch("sys.stderr"):
@@ -57,6 +64,27 @@ class ScheduleTests(unittest.TestCase):
         for i in range(1000):
             self.assertEqual(Counter(plan.entry(e, i) for e in range(10)), {0: 5, 1: 4, 2: 1})
         self.assertEqual([len(d.image_data) for d in datasets], [1000, 1000, 1000])
+
+    def test_phases(self):
+        plan, _ = self.plan("2560:3,3072:1", 4)
+        order = list(range(1000))
+        random.Random(0).shuffle(order)
+        last = []
+        for epoch in range(4):
+            got = plan.phases(epoch, order)
+            self.assertEqual([plan.entry(epoch, i) for i in got], [0] * 750 + [1] * 250)
+            for part in (got[:750], got[750:]):
+                self.assertEqual(part, [i for i in order if i in set(part)])
+            last += got[750:]
+        self.assertEqual(sorted(last), list(range(1000)))
+
+    def test_uneven_shares(self):
+        # Shares hold in every epoch, and images take turns long before a 100 epoch cycle ends.
+        plan, _ = self.plan("2560:67%,3072:33%", 3)
+        for epoch in range(3):
+            self.assertEqual(sum(plan.entry(epoch, i) for i in range(1000)), 330)
+        turns = Counter(sum(plan.entry(e, i) for e in range(3)) for i in range(1000))
+        self.assertGreater(turns[1], 950)
 
     def test_only_needed_images_are_cached(self):
         plan, datasets = self.plan("1024:5,2560:4,3072:1", 1)

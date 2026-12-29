@@ -1,31 +1,42 @@
-"""--schedule: give every image its own resolution each epoch.
+"""--schedule: split every epoch into resolution phases, training each image once.
 
-"2560:3,3072:1" is a cycle of four epochs. Each image is trained once per epoch: three
-times shrunk to a 2560 x 2560 area, then once at 3072 x 3072. sd-scripts picks a bucket
-with the image's own aspect ratio at each size. Images start at different points of the
-cycle, so every epoch has the same mixture.
+"2560:3,3072:1" trains the first 75% of each epoch at a 2560 x 2560 area and the last 25%
+at 3072 x 3072. sd-scripts picks a bucket with the image's own aspect ratio at each size.
+The images of a phase change every epoch: over four epochs, each one is trained three
+times at 2560 and once at 3072.
 """
 import copy
+from fractions import Fraction
+import math
 import random
+import re
 
 STEP = 16
 
 
 def parse(text):
-    """[(pixels, weight)] in the order written."""
-    entries = []
-    for part in text.split(","):
-        size, _, weight = part.strip().partition(":")
-        weight = weight or "1"
-        if not (size.isascii() and size.isdecimal() and weight.isascii() and weight.isdecimal()):
-            raise ValueError(f"cannot read {part.strip()!r}, expected something like 2560:3")
-        size, weight = int(size), int(weight)
-        if size < 256 or size % STEP or not 1 <= weight <= 100:
-            raise ValueError(f"{part.strip()!r}: use a multiple of {STEP} from 256, and a weight from 1 to 100")
-        if size in [e[0] for e in entries]:
+    """[(pixels, weight)] in the order written. Shares may be 3:1, 75%:25% or 0.75:0.25."""
+    sizes, shares, percent = [], [], 0
+    for part in (x.strip() for x in text.split(",")):
+        match = re.fullmatch(r"([0-9]+)(?::([0-9]+(?:\.[0-9]+)?)(%?))?", part)
+        if match is None:
+            raise ValueError(f"cannot read {part!r}, expected something like 2560:3 or 2560:75%")
+        size, share = int(match[1]), Fraction(match[2] or "1")
+        percent += bool(match[3])
+        if size < 256 or size % STEP or share <= 0:
+            raise ValueError(f"{part!r}: use a multiple of {STEP} from 256, and a share above 0")
+        if size in sizes:
             raise ValueError(f"{size} is listed twice")
-        entries.append((size, weight))
-    return entries
+        sizes.append(size)
+        shares.append(share)
+    if percent and (percent != len(shares) or sum(shares) != 100):
+        raise ValueError("give every resolution a percentage, adding up to 100%")
+    scale = math.lcm(*(x.denominator for x in shares))
+    weights = [int(x * scale) for x in shares]
+    weights = [x // math.gcd(*weights) for x in weights]
+    if sum(weights) > 1000:
+        raise ValueError("use rounder shares, such as whole percentages")
+    return list(zip(sizes, weights))
 
 
 def cycle(entries):
@@ -71,6 +82,10 @@ class Plan:
     def entry(self, epoch, item):
         # Consecutive items differ, so repeats of an image spread over resolutions too.
         return self.slots[(item + epoch) % len(self.slots)]
+
+    def phases(self, epoch, order):
+        """Keep the shuffled order inside each phase. Phases follow the order of the entries."""
+        return sorted(order, key=lambda item: self.entry(epoch, item))
 
     def bind(self, group):
         """List the images, then drop those a dataset never serves so they are not cached there."""

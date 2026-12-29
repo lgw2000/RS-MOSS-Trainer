@@ -40,12 +40,14 @@ class Sampler(RandomSampler):
             torch.set_rng_state(_tensor(saved["start"]))
         self.start = torch.get_rng_state()
         order = list(super().__iter__())
+        epoch, self.epoch = self.epoch, self.epoch + 1
+        if self.plan is not None:
+            order = self.plan.phases(epoch, order)
         if skip:
             if saved["items"] != len(order):
                 raise ValueError(f"The dataset has {len(order)} items, the saved run had {saved['items']}")
             torch.set_rng_state(_tensor(saved["torch"]))
             _set_python(saved["before"])
-        epoch, self.epoch = self.epoch, self.epoch + 1
         self.pulled = skip
         for index in order[skip:]:
             self.before = _get_python()
