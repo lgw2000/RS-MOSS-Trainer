@@ -1,7 +1,9 @@
 """Install a verified, project-local sd-scripts runtime without editing the user's checkout."""
 
 import argparse
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -42,7 +44,17 @@ def configure(source):
             fast = work / family
             shutil.copytree(base, fast, ignore=shutil.ignore_patterns(".git"))
             patch = (ROOT / f"{family}.patch").read_bytes().replace(b"\r\n", b"\n")
-            subprocess.run(["git", "apply", "--no-index", "-"], input=patch, cwd=fast, check=True)
+            # Inside another Git work tree, git silently skips "diff --git" hunks
+            # outside the current folder. Stop it from finding the parent repository.
+            env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.resolve()))
+            subprocess.run(["git", "apply", "--no-index", "-"], input=patch, cwd=fast, env=env, check=True)
+            applied = re.findall(rb"^\+\+\+ b/(\S+)", patch, re.M)
+            if not applied or any(
+                (base / name.decode()).is_file()
+                and (base / name.decode()).read_bytes() == (fast / name.decode()).read_bytes()
+                for name in applied
+            ):
+                raise SystemExit(f"{family}.patch was not applied")
         shutil.copyfile(ROOT / "moss_ada/rs_moss/ops/moss_training_ops.py", work / "moss/library/moss_training_ops.py")
         (work / "revision").write_text(COMMIT + "\n")
         work.rename(RUNTIME)
