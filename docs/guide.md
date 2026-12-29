@@ -63,6 +63,8 @@ python train.py "${inputs[@]}" --mode boost --output runs/next \
   --epochs 3 --save-state --resume runs/first/moss_lora-state
 ```
 
+노이즈 분포를 MOSS 사전학습과 같게 하려면 `--noise-levels pretrain`을 추가하세요. 학습 결과가 달라지며 재개할 때도 같은 값을 써야 합니다. [설명과 주의점](optimization-notes.md#디퓨전-학습-설정)
+
 ## 내 데이터에서 비교
 
 동일한 캐시와 설정으로 순차 실행합니다. 학습 스텝이 충분하도록 에포크를 지정하세요. 감사 모드는 보고서를 쓰고 종료하며 LoRA를 저장하지 않습니다.

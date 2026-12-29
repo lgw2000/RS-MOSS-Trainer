@@ -32,6 +32,33 @@ class TrainerTests(unittest.TestCase):
         self.assertEqual(cmd, reference + ["--moss_boost", "--moss_deterministic"])
         self.assertEqual(cmd[cmd.index("--save_every_n_epochs") + 1], "1")
 
+    def test_noise_levels(self):
+        plain = train.command(args("boost"))
+        self.assertFalse(any("logit" in x or "timestep" in x for x in plain))
+        cmd = train.command(args("boost", "--noise-levels", "pretrain"))
+        self.assertTrue({"--logit_mean=-1.09", "--logit_std=0.95", "--discrete_flow_shift=1.0"} <= set(cmd))
+        self.assertEqual(cmd[cmd.index("--timestep_sampling") + 1], "sigma")
+        self.assertEqual(cmd[cmd.index("--weighting_scheme") + 1], "logit_normal")
+        self.assertEqual(cmd, train.command(args("boost", "--noise-levels", "pretrain", "--stratified-sigma", "8")))
+        self.assertIn("--logit_mean=0.0", train.command(args("stock", "--stratified-sigma", "8")))
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            args("boost", "--stratified-sigma", "1")
+
+    def test_stratified_level(self):
+        import torch
+
+        mean, std = train.PRETRAIN
+        draws = [train.stratified_level(42, 8, i, mean, std) for i in range(4000)]
+        z = (torch.stack(draws).logit() - mean) / std
+        bins = (torch.special.ndtr(z) * 8).floor().int().view(-1, 8)
+        self.assertTrue((bins.sort(1).values == torch.arange(8)).all())
+        self.assertGreater(len(bins.unique(dim=0)), 400)  # a new order in each window
+        self.assertLess(abs(z.mean().item()), 0.02)
+        self.assertLess(abs(z.std().item() - 1), 0.02)
+        # A run resumed at step 1001 continues the same sequence.
+        self.assertEqual(train.stratified_level(42, 8, 1001, mean, std), draws[1001])
+        self.assertNotEqual(train.stratified_level(43, 8, 1001, mean, std), draws[1001])
+
     def test_unavailable_mode(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             args("packed")

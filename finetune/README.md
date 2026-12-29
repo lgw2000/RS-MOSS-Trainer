@@ -123,6 +123,7 @@ python finetune/compare.py runs/b4-raw runs/b4-split
 | `--offload-inputs` | 역전파에 필요한 블록 입력을 호스트 고정 RAM에 보관합니다. |
 | `--split-checkpoints` | 어텐션과 FFN을 따로 재계산해 역전파 피크를 낮춥니다. 보관할 입력은 블록당 두 개로 늘어납니다. |
 | `--stratified-sigma N` | 실험용. 이미지 N장마다 노이즈 구간 N개를 한 번씩 사용합니다. 학습 결과가 달라집니다. [설명](../docs/optimization-notes.md) |
+| `--noise-levels pretrain` | MOSS 사전학습과 같은 노이즈 분포를 사용합니다. 학습 결과가 달라집니다. [설명](../docs/optimization-notes.md#디퓨전-학습-설정) |
 
 배치 2와 4는 RTX 5060 Ti에서 단기 해시 비교용으로 검증했습니다. 저장하려면 `--audit-only`와 `--steps`를 빼고 아래의 학습 옵션을 사용하세요. 재개할 때는 배치와 분할 설정을 유지하세요. 4장 묶음은 1K급에서도 블록 입력에만 고정 RAM 약 8 GiB가 추가로 필요하고, 저장·재개에는 더 많은 RAM이 필요합니다.
 

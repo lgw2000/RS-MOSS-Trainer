@@ -64,6 +64,19 @@ class TestBatches(unittest.TestCase):
         self.assertLess(abs(z.mean().item()), .01)
         self.assertLess(abs(z.std().item() - 1), .01)
 
+    def test_noise_levels(self):
+        x = torch.zeros(3, 2, 4, 4)
+        torch.manual_seed(5)
+        noise, plain = draw_inputs(x)
+        torch.manual_seed(5)
+        same, shifted = draw_inputs(x, "pretrain")
+        # Same random numbers, only the level moves.
+        self.assertTrue(torch.equal(noise, same))
+        torch.testing.assert_close(shifted.logit(), 1.09 + .95 * plain.logit(), rtol=1e-4, atol=1e-4)
+        z = stratified_sigmas(100_000, 10, 1, "pretrain").double().logit()
+        self.assertLess(abs(z.mean().item() - 1.09), .01)
+        self.assertLess(abs(z.std().item() - .95), .01)
+
     def test_order_and_tail(self):
         data = [(torch.empty(1, 32, 2, n), None, None) for n in [4, 6, 4, 6, 4, 4, 6, 6, 4]]
         buckets = make_buckets(data, lambda x: x)

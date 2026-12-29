@@ -3,11 +3,13 @@
 import argparse
 import json
 from contextlib import ExitStack
+from itertools import count
 import os
 from pathlib import Path
 import random
 import sys
 import tomllib
+from unittest.mock import patch
 from bootstrap import COMMIT, RUNTIME
 
 
@@ -31,6 +33,18 @@ def options(argv=None):
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument(
+        "--noise-levels",
+        choices=("sigmoid", "pretrain"),
+        default="sigmoid",
+        help="Noise level distribution. pretrain: the one MOSS-Image was trained with. Changes results.",
+    )
+    p.add_argument(
+        "--stratified-sigma",
+        type=int,
+        metavar="N",
+        help="Experimental: visit each of N equally likely noise ranges once every N steps. Changes results.",
+    )
+    p.add_argument(
         "--audit",
         type=positive,
         help="Measure this many updates, then exit without saving a LoRA. First four are warmup.",
@@ -40,6 +54,8 @@ def options(argv=None):
         p.error("Require a finite positive LR and at least five updates if auditing")
     if not __debug__ or int(os.getenv("WORLD_SIZE", "1")) != 1:
         p.error("Run a single Python process without -O")
+    if a.stratified_sigma is not None and a.stratified_sigma < 2:
+        p.error("--stratified-sigma needs at least two ranges")
     return a
 
 
@@ -123,6 +139,34 @@ def longest_input(group, limit=4352):
     return longest
 
 
+# MOSS-Image pre-training, from the sd-scripts MOSS guide (section 7.2). The scheduler grid
+# descends, so a negative mean favours high noise: sigma is about sigmoid(N(1.09, 0.95)).
+PRETRAIN = (-1.09, 0.95)
+
+
+def noise_options(mean, std):
+    return (
+        ["--timestep_sampling", "sigma", "--weighting_scheme", "logit_normal"]
+        + [f"--logit_mean={mean}", f"--logit_std={std}", "--discrete_flow_shift=1.0"]
+    )
+
+
+def stratified_level(seed, window, step, mean, std):
+    """Logit-normal draw for one step. Each quantile bin occurs once per window of steps.
+
+    The marginal distribution is unchanged. The value depends only on seed and step, so
+    stock, boost and a resumed run agree.
+    """
+    import torch
+
+    block, position = divmod(step, window)
+    rng = torch.Generator().manual_seed(seed * 1_000_003 + block)
+    bins = torch.randperm(window, generator=rng)
+    u = (bins + torch.rand(window, generator=rng, dtype=torch.float64))[position] / window
+    # Stay below 1.0, which would index past the 1000-step grid.
+    return torch.sigmoid(mean + std * torch.special.ndtri(u.clamp(1e-9, 1 - 1e-9))).clamp(max=1 - 1e-6)
+
+
 def command(a):
     cmd = [
         "--pretrained_model_name_or_path",
@@ -180,6 +224,10 @@ def command(a):
         "--max_train_epochs",
         str(a.epochs),
     ]
+    if a.noise_levels == "pretrain":
+        cmd += noise_options(*PRETRAIN)
+    elif a.stratified_sigma:
+        cmd += noise_options(0.0, 1.0)  # the default distribution, on the scheduler grid
     if a.save_state:
         cmd += ["--save_state", "--save_state_on_train_end"]
     if a.resume:
@@ -296,6 +344,20 @@ def main():
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
     with ExitStack() as stack:
+        if a.stratified_sigma:
+            from library import flux_train_utils
+
+            steps = count(resumed_steps)
+
+            def density(weighting_scheme, batch_size, logit_mean=None, logit_std=None, mode_scale=None):
+                if weighting_scheme != "logit_normal" or batch_size != 1:
+                    raise RuntimeError("Stratified noise levels expect one logit-normal draw per step")
+                level = stratified_level(a.seed, a.stratified_sigma, next(steps), logit_mean, logit_std)
+                return level.float().reshape(1)
+
+            stack.enter_context(
+                patch.object(flux_train_utils, "compute_density_for_timestep_sampling", density)
+            )
         if a.audit:
             from rs_moss.measure import audit
 

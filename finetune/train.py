@@ -198,6 +198,9 @@ def _run(args):
         cfg["split_checkpoints"] = True
     if getattr(args, "stratified_sigma", None):
         cfg["stratified_sigma"] = args.stratified_sigma
+    levels = getattr(args, "noise_levels", "sigmoid")
+    if levels != "sigmoid":
+        cfg["noise_levels"] = levels
     with safe_open(args.vae, framework="pt") as f:
         bn = [f.get_tensor("bn.running_" + k).float().to(dev) for k in ("mean", "var")]
     args.output = args.output.resolve()
@@ -305,7 +308,7 @@ def train_epochs(args, model, stepper, cfg, data, bn, dev, record, buckets, upda
         batches = epoch_batches(buckets, cfg.get("batch_size", 1), args.seed + epoch)
         if window := cfg.get("stratified_sigma"):
             # Seeded per epoch, so an epoch-boundary resume draws the same values.
-            levels = iter(stratified_sigmas(len(data), window, args.seed * 1_000_003 + epoch).to(dev).split(1))
+            drawn = iter(stratified_sigmas(len(data), window, args.seed * 1_000_003 + epoch, levels).to(dev).split(1))
         for i, indices in enumerate(batches, 1):
             step = (epoch - 1) * updates + i
             torch.cuda.synchronize()
@@ -313,9 +316,9 @@ def train_epochs(args, model, stepper, cfg, data, bn, dev, record, buckets, upda
             tic = time.perf_counter()
             z, ctx, mask = (x.to(dev) for x in collate([load_example(data[j]) for j in indices]))
             x = normalize_latents(patchify_latents(z), *bn)
-            noise, sigma = draw_inputs(x)
+            noise, sigma = draw_inputs(x, levels)
             if window:
-                sigma = torch.cat([next(levels) for _ in indices])
+                sigma = torch.cat([next(drawn) for _ in indices])
             scale = sigma.view(-1, 1, 1, 1)
             noisy = (1 - scale) * x + scale * noise
             if cfg.get("offload_inputs") or cfg.get("compress_inputs"):
@@ -400,6 +403,8 @@ if __name__ == "__main__":
                         help="Host RAM kept beyond offloaded masters in auto mode")
     parser.add_argument("--split", action="store_true", help="Store low bits + rounding carry for large FP32 masters")
     parser.add_argument("--deferred", action="store_true", help="Control: retain all gradients on CPU until backward completes")
+    parser.add_argument("--noise-levels", choices=("sigmoid", "pretrain"), default="sigmoid",
+                        help="Noise level distribution. pretrain: the one MOSS-Image was trained with")
     parser.add_argument("--stratified-sigma", type=int, metavar="N",
                         help="Experimental: visit N equally likely noise levels once per N images. Changes the training result")
     parser.add_argument("--audit-only", action="store_true", help="Discard weights after hashing model and optimizer")

@@ -37,6 +37,12 @@ def options(argv=None):
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument(
+        "--noise-levels",
+        choices=("sigmoid", "pretrain"),
+        default="sigmoid",
+        help="Noise level distribution. pretrain: the one MOSS-Image was trained with. Changes results.",
+    )
+    p.add_argument(
         "--audit",
         type=positive,
         help="Measure this many updates, then exit without saving a LoRA. Default warmup is at most two updates.",
@@ -120,6 +126,18 @@ def restore_epoch_order(dataset, completed):
         random.setstate(state)
 
 
+# MOSS-Image pre-training, from the sd-scripts MOSS guide (section 7.2). The scheduler grid
+# descends, so a negative mean favours high noise: sigma is about sigmoid(N(1.09, 0.95)).
+PRETRAIN = (-1.09, 0.95)
+
+
+def noise_options(mean, std):
+    return (
+        ["--timestep_sampling", "sigma", "--weighting_scheme", "logit_normal"]
+        + [f"--logit_mean={mean}", f"--logit_std={std}", "--discrete_flow_shift=1.0"]
+    )
+
+
 def command(a):
     cmd = [
         "--pretrained_model_name_or_path",
@@ -177,6 +195,8 @@ def command(a):
         "--max_train_epochs",
         str(a.epochs),
     ]
+    if a.noise_levels == "pretrain":
+        cmd += noise_options(*PRETRAIN)
     if a.save_state:
         cmd += ["--save_state", "--save_state_on_train_end"]
     if a.resume:

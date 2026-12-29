@@ -52,20 +52,29 @@ def collate(samples):
     return torch.cat(zs), pad(ctxs), pad(masks)
 
 
-def stratified_sigmas(images, window, seed):
+# MOSS-Image pre-training favours high noise (sd-scripts MOSS guide, section 7.2).
+LEVELS = {"sigmoid": (0., 1.), "pretrain": (1.09, .95)}
+
+
+def stratified_sigmas(images, window, seed, levels="sigmoid"):
     """Experimental: one sigma per image of an epoch, each quantile bin of the
-    usual sigmoid(N(0, 1)) once per window. The marginal distribution is unchanged."""
+    chosen logit-normal once per window. The marginal distribution is unchanged."""
     rng = torch.Generator().manual_seed(seed)
     bins = torch.cat([torch.randperm(window, generator=rng) for _ in range(-(-images // window))])[:images]
     u = (bins + torch.rand(images, generator=rng, dtype=torch.float64)) / window
-    return torch.special.ndtri(u.clamp(1e-9, 1 - 1e-9)).sigmoid().float()
+    mean, std = LEVELS[levels]
+    return (mean + std * torch.special.ndtri(u.clamp(1e-9, 1 - 1e-9))).sigmoid().float()
 
 
-def draw_inputs(x):
+def draw_inputs(x, levels="sigmoid"):
     # Keep the exact alternating noise / timestep draws of the single-image path.
     if len(x) == 1:
-        return torch.randn_like(x), torch.randn((1,), device=x.device).sigmoid()
-    pairs = [draw_inputs(v) for v in x.split(1)]
+        noise, z = torch.randn_like(x), torch.randn((1,), device=x.device)
+        if levels != "sigmoid":
+            mean, std = LEVELS[levels]
+            z = mean + std * z
+        return noise, z.sigmoid()
+    pairs = [draw_inputs(v, levels) for v in x.split(1)]
     return tuple(torch.cat(items) for items in zip(*pairs))
 
 
