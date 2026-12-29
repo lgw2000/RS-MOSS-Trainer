@@ -12,7 +12,7 @@ python "$REPO/anima_boost/fusion_train.py" --devices 0,1 --host-avx512 \
 python "$REPO/anima_boost/verify_fusion.py" "$NEW_RUN" "$OUTPUT_NAME"
 ```
 
-Device order is Ada then Blackwell. Omit --host-avx512 on unsupported CPUs.
+Device order is Ada then Blackwell. --host-avx512 also runs on AVX2+FMA CPUs. Omit it on older ones.
 ANIMA_ARGS contains the usual BF16 Anima DiT-only networks.lora_anima options,
 including --output_name, a fixed seed, constant AdamW LR, batch 1, gradient
 accumulation 1, loader workers 0, both disk cache flags and --max_train_steps.

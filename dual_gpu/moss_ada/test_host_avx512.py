@@ -1,24 +1,43 @@
 import shutil
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
 
-from cache_adamw import CacheAdamW
+from cache_adamw import CacheAdamW, flat_norm
 from host_avx512 import NativeAdam
 
 
 def supported():
     info = Path('/proc/cpuinfo')
     return (shutil.which('gcc') and info.exists()
-            and {'avx512f', 'avx512bw'} <= set(info.read_text().split('\n\n')[0].split()))
+            and any(isa <= set(info.read_text().split('\n\n')[0].split())
+                    for isa in ({'avx512f', 'avx512bw'}, {'avx2', 'fma'})))
 
 
-@unittest.skipUnless(supported(), 'Requires Linux AVX-512 and GCC')
+class NormTest(unittest.TestCase):
+    def test_flat_norm(self):
+        # A flat torch norm is already about 1% low at this size.
+        rng = torch.Generator().manual_seed(5)
+        x = torch.randn(107_347_968, generator=rng)
+        exact = sum(c.double().square().sum() for c in x.split(1 << 22)).sqrt()
+        self.assertLess(abs(flat_norm(x).double()/exact-1), 1e-6)
+
+
+@unittest.skipUnless(supported(), 'Requires Linux, AVX-512 or AVX2, and GCC')
 class NativeTest(unittest.TestCase):
     def test_native(self):
+        self.compare()
+
+    def test_native_avx2(self):
+        with patch.dict('os.environ', RS_HOST_ISA='-mavx2 -mfma'):
+            self.compare()
+
+    def compare(self):
         rng = torch.Generator().manual_seed(123)
-        size = 4096 * 2 + 17
+        # More than one 16,384-element norm row, plus a tail.
+        size = 4096 * 10 + 17
         weights = torch.randn(size, generator=rng)
         actual = CacheAdamW(weights.clone(), 1e-4, 4096, avx512=True)
         ref = CacheAdamW(weights.clone(), 1e-4, 4096)

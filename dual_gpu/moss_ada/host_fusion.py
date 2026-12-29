@@ -7,9 +7,11 @@ import selectors
 import socket
 import sys
 import time
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 
 import torch
+
+from cache_adamw import flat_norm
 
 
 def private_pages(size):
@@ -160,6 +162,11 @@ def _serve(socks, path, device, stack):
     size, lr, clip, steps = cfg
     box = Mailbox(path, size)
     stack.callback(os.close, box.index)
+    # All three processes hold their mappings and descriptors by now. Drop the
+    # names so that no exit path, SIGKILL included, can leak tmpfs memory.
+    for suffix in ('', '.bf', '.fp', '.version', '.claims', '.cache.claims'):
+        with suppress(FileNotFoundError):
+            os.unlink(path+suffix)
     pack = RadeonPack(device) if device >= 0 else lambda x,y: y.copy_(x)
     storage = private_pages(size*4)
     weights = torch.nn.Parameter(torch.frombuffer(storage,dtype=torch.float32).copy_(box.grads[0]))
@@ -221,7 +228,10 @@ def _serve(socks, path, device, stack):
             elif count:
                 weights.grad = box.grads[rank].div_(count)
                 if clip:
-                    torch.nn.utils.clip_grad_norm_([weights],clip,error_if_nonfinite=True)
+                    norm = flat_norm(weights.grad)
+                    if not norm.isfinite():
+                        raise RuntimeError('Nonfinite gradient norm')
+                    torch.nn.utils.clip_grads_with_norm_([weights], clip, norm)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 version += 1

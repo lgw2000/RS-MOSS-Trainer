@@ -4,6 +4,17 @@ from contextlib import nullcontext
 import torch
 
 
+def flat_norm(grad, count=1, native=None, row=1 << 14):
+    """L2 norm of a flat gradient. PyTorch reduces a 1D CPU tensor on one thread
+    into eight FP32 lanes, over 1% low at 100M elements. Reduce short rows."""
+    end = grad.numel()//row*row
+    parts = [native.row_norms(grad[:end], row, count) if native else
+             torch.linalg.vector_norm(grad[:end].view(-1, row), dim=1)]
+    if end < grad.numel():
+        parts.append(torch.linalg.vector_norm(grad[end:]/count).view(1))
+    return torch.linalg.vector_norm(torch.cat(parts))
+
+
 class CacheAdamW:
     def __init__(self, weights, lr, tile=1 << 20, avx512=False):
         self.w = weights.detach()
@@ -21,11 +32,15 @@ class CacheAdamW:
 
     @torch.no_grad()
     def update(self, grad, count, clip, dest=None, radeon=None):
-        # Keep reduction order and the one global clipping factor of clip_grad_norm_.
-        grad.div_(count)
+        # The native kernel divides in its own registers and leaves grad alone.
+        fused = self.native and self.tile % 64 == 0 and not self.hip
+        if not fused:
+            grad.div_(count)
         scale = None
         if clip:
-            norm = torch.nn.utils.get_total_norm([grad], error_if_nonfinite=True)
+            norm = flat_norm(grad, count if fused else 1, self.native if fused else None)
+            if not norm.isfinite():
+                raise RuntimeError('Nonfinite gradient norm')
             scale = (clip / (norm + 1e-6)).clamp(max=1.)
         self.step.add_(1)
         # Dispatch one prefix to Mesa while CPU updates the remaining blocks.
@@ -48,13 +63,16 @@ class CacheAdamW:
                     region = slice(start, stop)
                     output = dest[region] if dest is not None and start >= prefix else None
                     self.native(self.w[region], self.m[region], self.v[region], grad[region],
-                                output, scale, self.step.item(), self.lr)
+                                output, scale, self.step.item(), self.lr,
+                                count if fused else 1)
                     if stop == prefix:
                         radeon.dispatch(self.w, radeon.direct[3][0], prefix)
             skip = end // self.tile
         for i, ((w, m, v), g) in enumerate(zip(self.blocks, grad.split(self.tile))):
             if i < skip:
                 continue
+            if fused:
+                g.div_(count)
             if scale is not None:
                 g.mul_(scale)
             torch._fused_adamw_([w], [g], [m], [v], [], [self.step],

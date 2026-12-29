@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import random
+import signal
 import socket
 import subprocess
 import sys
@@ -47,6 +48,11 @@ def split_size(n, total, secondary):
     return min(n-1, max(1, (n*secondary + total//2)//total))
 
 
+def _terminated(signum, frame):
+    # Unwind launch() so its finally block stops the workers and /dev/shm is freed.
+    raise SystemExit(128+signum)
+
+
 def launch(*, anima=False):
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
@@ -60,7 +66,7 @@ def launch(*, anima=False):
     parser.add_argument('--cpu-adamw', action='store_true',
                         help='Unbounded async CPU master with delayed BF16 snapshots')
     parser.add_argument('--host-avx512', action='store_true',
-                        help='Fuse CPU clipping, AdamW and BF16 snapshots (Linux, GCC, AVX512F/BW)')
+                        help='Fuse CPU clipping, AdamW and BF16 snapshots (Linux, GCC, AVX512F/BW or AVX2/FMA)')
     parser.add_argument('--host-tile', type=int, default=0, metavar='ELEMENTS',
                         help='Tile CPU AdamW and BF16 publication together (0 disables)')
     parser.add_argument('--host-threads', type=int, default=4, help='CPU master threads')
@@ -115,6 +121,10 @@ def launch(*, anima=False):
     root.mkdir(parents=True, exist_ok=False)
     args = opt.args[1:] if opt.args[:1] == ['--'] else opt.args
     jobs = []
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        # nohup ignores SIGHUP. Keep that, or closing the terminal ends the run.
+        if signal.getsignal(sig) is signal.SIG_DFL:
+            signal.signal(sig, _terminated)
     with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
         pair = socket.socketpair()
         channels = [socket.socketpair() for _ in devices] if opt.cpu_adamw else []
@@ -156,7 +166,7 @@ def launch(*, anima=False):
                     env['RS_ANIMA_RANK'] = str(i)
                     env['RS_ANIMA_LOSSY'] = str(int(opt.lossy))
                     if sys.platform == "linux" and "PYTORCH_CUDA_ALLOC_CONF" not in env:
-                        env.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+                        env.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True,pinned_max_round_threshold_mb:64")
                 if not anima and f'RS_TE_CACHE_{i}' in env:
                     env['TRITON_CACHE_DIR'] = env[f'RS_TE_CACHE_{i}']
                 if i and opt.nvfp4_dx:

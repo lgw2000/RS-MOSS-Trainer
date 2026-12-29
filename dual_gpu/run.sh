@@ -13,7 +13,9 @@ out=$(realpath -m "$6")
 [[ $7 =~ ^[1-9][0-9]*$ ]] || { echo 'Expected a positive group count' >&2; exit 2; }
 cd "$root/.runtime/$1"
 host=(--cpu-adamw)
-if grep -qw avx512bw /proc/cpuinfo && grep -qw avx512f /proc/cpuinfo; then
+has() { grep -qw "$1" /proc/cpuinfo; }
+# The host kernel picks AVX-512 or AVX2 itself. The flag keeps its old name.
+if { has avx512bw && has avx512f; } || { has avx2 && has fma; }; then
     host+=(--host-avx512)
 fi
 if [[ $1 == anima ]]; then
