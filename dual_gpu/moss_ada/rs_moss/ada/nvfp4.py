@@ -7,7 +7,7 @@ from .gb206_accel import _Packed
 
 
 @triton.jit
-def _pack(X, V, S, A, BAD, Z, Gate, factor, n, K: tl.constexpr, B: tl.constexpr):
+def _pack(X, V, S, A, BAD, Z, Gate, M, factor, n, K: tl.constexpr, B: tl.constexpr):
     pid = tl.program_id(0)
     row = pid // (K//64)*B + tl.arange(0, B)
     start = pid % (K//64)*64
@@ -23,7 +23,11 @@ def _pack(X, V, S, A, BAD, Z, Gate, factor, n, K: tl.constexpr, B: tl.constexpr)
     if (a.to(tl.int32, bitcast=True) & 0x7fffffff) >= 0x7f800000:
         tl.atomic_or(BAD, 1)
     x = tl.reshape(x, (B,4,16)) / a
-    s = tl.clamp(tl.max(tl.abs(x), 2) / 6., 0.001953125, 448.).to(tl.float8e4nv)
+    peak = tl.max(tl.abs(x), 2) / 6.
+    if M is not None:
+        # Optional per-block scale choice. The values below are packed with the stored scale either way.
+        peak = peak * tl.load(M + row[:, None]*(K//16) + start//16 + tl.arange(0,4)[None,:], row[:,None] < n, 1.)
+    s = tl.clamp(peak, 0.001953125, 448.).to(tl.float8e4nv)
     q = tl.reshape(x / s.to(tl.float32)[:,:,None], (B,32,2))
     lo, hi = tl.split(q)
     pairs = tl.inline_asm_elementwise(
@@ -40,7 +44,44 @@ def view(buf, offset, n, k):
     return _Packed(v, buf[offset:offset+n*k//16].view(torch.float8_e4m3fn))
 
 
-def encode(x, bad, *, peaks=None, factor=None, gate=None):
+_GRID = (0., .5, 1., 1.5, 2., 3., 4., 6.)
+FACTORS = tuple(.5 + i/40 for i in range(33))  # 0.5 ... 1.3 times the block maximum / 6
+
+
+def _e2m1(x):
+    grid = torch.tensor(_GRID, device=x.device)
+    return grid[torch.bucketize(x.abs().clamp(max=6.), (grid[1:]+grid[:-1])/2)].copysign(x)
+
+
+def multipliers(x, a, rows=256):
+    """Per 16-value block, the scale factor with the lowest emulated squared error.
+
+    After CHALICE (arXiv 2612.04850), reduced to a search over legal E4M3 scales. 1.0 is kept
+    unless another factor is strictly better. Returns (factors [n,k/16], error before, after)
+    in units of the tensor scale. Only the choice depends on this emulation: _pack encodes.
+    """
+    n,k = x.shape
+    out = torch.ones((n,k//16), device=x.device, dtype=torch.float32)
+    before = after = 0.
+    for i in range(0, n, rows):
+        z = (x[i:i+rows].float() / a).view(-1, k//16, 16)
+        peak = z.abs().amax(2) / 6.
+        best = None
+        for f in (1.,) + FACTORS:
+            s = (peak*f).clamp(0.001953125, 448.).to(torch.float8_e4m3fn).float()[..., None]
+            err = (_e2m1(z/s)*s - z).square().sum(2)
+            if best is None:
+                best = err
+                before += float(err.sum())
+            else:
+                better = err < best
+                best = torch.where(better, err, best)
+                out[i:i+rows][better] = f
+        after += float(best.sum())
+    return out, before, after
+
+
+def encode(x, bad, *, peaks=None, factor=None, gate=None, search=None):
     n,k = x.shape
     if not (x.is_cuda and x.is_contiguous() and not x.is_neg() and x.dtype == torch.bfloat16
             and n and k and k%128 == 0 and n*k < 2**31 and bad.device == x.device
@@ -68,7 +109,14 @@ def encode(x, bad, *, peaks=None, factor=None, gate=None):
         maximum = peaks.amax().view(torch.float32)
     a = maximum.reshape(1).clamp_min_(1.e-25).div_(2688.)
     z = torch.empty_like(x) if factor is not None and (factor != 1 or gate is not None) else None
-    _pack[(m//16*(k//64),)](x,v,s,a,bad,z,gate,1. if factor is None else float(factor),n,k,16)
+    chosen = None
+    if search is not None:
+        # Start-up only, for frozen operands. The list receives the emulated error before and after.
+        if gate is not None or factor is not None:
+            raise ValueError('scale search is for frozen operands')
+        chosen, before, after = multipliers(x, a)
+        search.append((before, after))
+    _pack[(m//16*(k//64),)](x,v,s,a,bad,z,gate,chosen,1. if factor is None else float(factor),n,k,16)
     packed = _Packed(v.view(torch.float4_e2m1fn_x2),s),a
     return packed if factor is None else (x if z is None else z, packed)
 

@@ -81,6 +81,21 @@ def compare(reference, candidate, resamples=20_000, seed=0):
             "images": len(d), "clear": low > 0 or high < 0}
 
 
+def by_level(reference, candidate, resamples=5_000, seed=0):
+    """The same comparison within each noise level: draw k uses sigma quantile bin k.
+
+    It shows where two runs differ, e.g. only at high noise (layout) or low noise (detail).
+    """
+    count = len(reference[0])
+    edges = torch.special.ndtri(torch.linspace(0, 1, count + 1, dtype=torch.float64).clamp(1e-6, 1 - 1e-6)).sigmoid()
+    rows = []
+    for k in range(count):
+        one = compare([[r[k]] for r in reference], [[c[k]] for c in candidate], resamples, seed)
+        rows.append({"sigma": [round(edges[k].item(), 3), round(edges[k + 1].item(), 3)],
+                     **{key: one[key] for key in ("percent", "difference", "low", "high", "clear")}})
+    return rows
+
+
 def main():
     import train
     from safetensors import safe_open
@@ -142,7 +157,8 @@ def main():
         print(f"Only {len(pairs)} images. The interval is too optimistic below about 10.")
     for name in results:
         if name != reference:
-            print(json.dumps({"name": name, "against": reference, **compare(results[reference], results[name])}))
+            print(json.dumps({"name": name, "against": reference, **compare(results[reference], results[name]),
+                              "levels": by_level(results[reference], results[name])}))
 
 
 if __name__ == "__main__":

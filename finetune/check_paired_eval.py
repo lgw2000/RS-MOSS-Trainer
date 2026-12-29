@@ -4,7 +4,7 @@ import sys
 import unittest
 
 import torch
-from paired_eval import add_lora, compare, draws, score
+from paired_eval import add_lora, by_level, compare, draws, score
 
 
 class PairedEval(unittest.TestCase):
@@ -28,6 +28,18 @@ class PairedEval(unittest.TestCase):
         self.assertTrue(worse["clear"] and worse["low"] > 0)
         with self.assertRaises(ValueError):
             compare([[1.]], [[float("nan")]])
+
+    def test_by_level_finds_the_noise_level_that_differs(self):
+        rng = torch.Generator().manual_seed(5)
+        a = torch.rand((40, 4), generator=rng) + .3
+        b = a + torch.randn((40, 4), generator=rng) * .003
+        b[:, 3] += .004  # worse only at the highest noise level
+        levels = by_level(a.tolist(), b.tolist(), 1000)
+        self.assertEqual([x["clear"] for x in levels], [False, False, False, True])
+        self.assertEqual([x["sigma"] for x in levels][1:3], [[.337, .5], [.5, .663]])
+        # Every draw of an image falls in the bin reported for it.
+        for k, (_, sigma) in enumerate(draws((1, 2, 3, 3), 4, 4, 1)):
+            self.assertTrue(levels[k]["sigma"][0] - 1e-3 <= sigma.item() <= levels[k]["sigma"][1] + 1e-3)
 
     def test_tiny_model(self):
         sd = Path(__file__).resolve().parents[1] / ".runtime" / "accelerated"

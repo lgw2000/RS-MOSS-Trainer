@@ -16,6 +16,10 @@ applies arriving gradients without a staleness limit. Workers can train on
 older weights. Results depend on timing and quantization. Quality equivalence
 with BF16 has not been established. Larger Anima variants are unverified.
 
+`RS_NVFP4_DX_SEARCH=1` (MOSS preset, off by default) picks the NVFP4 block
+scales of the frozen weights by a start-up search. It changes results and has
+not run on a GPU. See the [notes](../docs/optimization-notes.md).
+
 ## Prepare the environment
 
 Use a dedicated Python 3.12 environment, CUDA 13.0 toolkit with nvcc, GCC
