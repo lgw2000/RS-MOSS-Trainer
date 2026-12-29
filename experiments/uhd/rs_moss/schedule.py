@@ -6,11 +6,15 @@ The images of a phase change every epoch: over four epochs, each one is trained 
 times at 2560 and once at 3072.
 
 --schedule-by size keeps the same mixture but gives the higher resolutions to the largest
-originals of each group. A group is a folder, or what --schedule-group matches in file names.
+originals of each group. A group is a folder, or what --schedule-group matches in the file
+names of one folder. A pattern with a slash is matched against whole paths instead, across folders.
+It can also be a .json file that lists the group of every path, for names without a clear rule.
 """
 import copy
 from fractions import Fraction
+import hashlib
 from itertools import groupby
+import json
 import math
 from pathlib import Path
 import random
@@ -72,15 +76,45 @@ def expand(spec, entries):
     return {**copy.deepcopy(spec), "datasets": out}
 
 
+def grouping(rule):
+    """Function from a path to its group, or to None for no group.
+
+    rule: None for folders, a regular expression, or a .json file with {path: group}.
+    """
+    if rule is None:
+        return lambda path: str(Path(path).parent)
+    if rule.endswith(".json"):
+        table = json.loads(Path(rule).read_text())
+        if not isinstance(table, dict) or not all(isinstance(x, str) for x in table.values()):
+            raise ValueError(f"{rule}: expected {{path: group}}")
+        return lambda path: table.get(str(path))
+    try:
+        pattern = re.compile(rule)
+    except re.error as exc:
+        raise ValueError(f"{rule!r}: {exc}")
+
+    def find(path):
+        path, whole = Path(path), "/" in rule
+        match = pattern.search(path.as_posix() if whole else path.stem)
+        if match is None:
+            return None
+        key = match.groups() or match[0]
+        return key if whole else (str(path.parent), key)
+
+    return find
+
+
 class Plan:
     def __init__(self, text, epochs, seed, by="turn", group=None):
         self.entries = parse(text)
         self.slots = cycle(self.entries)
         self.epochs, self.seed = epochs, seed
         self.text = ",".join(f"{size}:{weight}" for size, weight in self.entries)
-        self.by, self.pattern = by, re.compile(group) if group else None
+        self.by, self.find_group = by, grouping(group)
         if by == "size":
-            self.text += f" by size in {group or 'folders'}"
+            # A listing is known by its contents, so that a resumed run cannot use an edited one.
+            name = hashlib.sha256(Path(group).read_bytes()).hexdigest()[:16] if (group or "").endswith(".json") else group
+            self.text += f" by size in {name or 'folders'}"
         self.tables = {}
         self.items = []
         self.found = None
@@ -89,13 +123,10 @@ class Plan:
         return len(self.items)
 
     def _group(self, path):
-        folder, name = str(Path(path).parent), Path(path).stem
-        if self.pattern is None:
-            return folder
-        match = self.pattern.search(name)
-        if match is None:
-            raise ValueError(f"--schedule-group does not match {name!r}")
-        return folder, match.groups() or match[0]
+        key = self.find_group(path)
+        if key is None:
+            raise ValueError(f"--schedule-group has no group for {str(path)!r}")
+        return key
 
     def arrange(self, images):
         """Take {path: (repeats, (width, height))} and fix which slots of the cycle each item uses."""

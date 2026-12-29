@@ -1,0 +1,144 @@
+"""CPU tests for survey.py on the folder layouts people use."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import tomllib
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+import survey
+from rs_moss.schedule import Plan, grouping
+
+KINDS = {"standing": [(30, 45), (31, 45)], "cutscene": [(77, 43)], "interaction": [(80, 80)]}
+SKINS = [(who, skin) for who in ("alice", "bob") for skin in ("base", "summer", "school")]
+
+
+class SurveyTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "내 그림 (1)"
+        self.runs = self.root.parent / "runs"
+        self.enterContext(patch.dict(os.environ, MOSS_RUNS=str(self.runs)))
+
+    def build(self, name):
+        """name(who, skin, kind, number) gives each path. Returns the true skins."""
+        truth = {}
+        for who, skin in SKINS:
+            for kind, sizes in KINDS.items():
+                for k, size in enumerate(sizes):
+                    path = self.root / name(who, skin, kind, k)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    Image.new("RGB", size).save(path)
+                    path.with_suffix(".txt").write_text("a")
+                    truth.setdefault((who, skin), set()).add(path)
+        return {frozenset(v) for v in truth.values()}
+
+    def run_survey(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = survey.main([str(self.root), *argv])
+        self.out = out.getvalue()
+        return code
+
+    def test_layouts(self):
+        layouts = {
+            "skin folders": lambda w, s, k, n: f"{w}/{s}/{k}{n}.png",
+            "kind below skin": lambda w, s, k, n: f"{w}/{s}/{k}/{n}.png",
+            "one folder": lambda w, s, k, n: f"{w}_{s}_{k}_{n}.png",
+            "numbers on some": lambda w, s, k, n: f"{w}_{s}_{k}" + (f"_{n + 1:02d}" if k == "standing" else "") + ".png",
+            "no separators": lambda w, s, k, n: f"{w.title()}{s.title()} {k.title()}{n}.png",
+            "spaces": lambda w, s, k, n: f"{w} ({s} dress)-{k} {n}.png",
+            "numbered only": lambda w, s, k, n: f"{w}_{s}{list(KINDS).index(k) * 2 + n}.png",
+            "character folders": lambda w, s, k, n: f"{w}/{s}-{k}-{n}.png",
+            "kind folders": lambda w, s, k, n: f"{k}/{w}_{s}_{n}.png",
+            "kind first": lambda w, s, k, n: f"{k}/{w}/{s}_{n}.png",
+        }
+        for title, name in layouts.items():
+            with self.subTest(title):
+                self.root = self.root.parent / title
+                truth = self.build(name)
+                self.assertEqual(self.run_survey(), 0)
+                listed = [m[1] for m in re.finditer(r"--group '(.+)'\n", self.out)]
+                images = [dict(path=p, size=Image.open(p).size) for p in self.root.rglob("*.png")]
+                match = [p for p in listed if {frozenset(i["path"] for i in g) for g in survey.group(images, p)[0].values()} == truth]
+                if title == "kind first":  # Too unusual to guess. The regex is still possible.
+                    match = [r"/([^/]+)/([^/_]+)_[^/]*$"]
+                self.assertTrue(match, self.out)
+                self.assertEqual(self.run_survey("--group", match[0]), 0, self.out)
+                self.assertIn("고른 묶음: 6개. 장수별 묶음 수: 4장 6개", self.out)
+                # The trainer groups them the same way and picks the interaction of every skin.
+                plan = Plan("2560:3,3072:1", 1, 42, "size", match[0])
+                plan.arrange({str(i["path"]): (1, i["size"]) for i in images})
+                self.assertEqual({Image.open(p).size for p in plan.used(1)}, {(80, 80)})
+                self.assertEqual(len(plan.used(1)), 6)
+
+    def test_report_and_config(self):
+        self.build(lambda w, s, k, n: f"{w}/{s}/{k}{n}.png")
+        extra = self.root / "alice/base"
+        (extra / "broken.png").write_text("x")
+        Image.new("RGBA", (9, 9)).save(extra / "clear.png")
+        (self.root / ".cache").mkdir()
+        Image.new("RGB", (9, 9)).save(self.root / ".cache/hidden.png")
+        self.assertEqual(self.run_survey(), 0)
+        for text in ("이미지 25장, 폴더 6개", "캡션 .txt: 24장 있음, 1장 없음", "열 수 없음: 1장", "투명도 있음: 1장", "standing* 12장", "interaction* 6장"):
+            self.assertIn(text, self.out)
+        self.assertFalse(self.runs.exists())  # Reading only.
+        pattern = r"/([^/]+/[^/]+)/[^/]+$"
+        self.assertEqual(self.run_survey("--group", pattern, "--write"), 0)
+        spec = tomllib.loads((self.runs / "custom.toml").read_text())
+        folders = [s["image_dir"] for s in spec["datasets"][0]["subsets"]]
+        self.assertEqual(folders, [str(self.root / w / s) for w, s in sorted(SKINS)])
+        self.assertEqual(spec["general"]["caption_extension"], ".txt")
+        with Image.open(self.runs / "survey.jpg") as picture:
+            self.assertEqual(picture.width, 1920)
+        self.assertEqual(self.run_survey("--group", pattern, "--write"), 0)  # Unchanged.
+        (self.runs / "custom.toml").write_text("mine")
+        self.assertEqual(self.run_survey("--group", pattern, "--write"), 3)
+        self.assertEqual((self.runs / "custom.toml").read_text(), "mine")
+        self.assertEqual(self.run_survey("--group", "^standing"), 2)
+        self.assertIn("어느 묶음에도 들지 않는 이미지 13장", self.out)
+
+    def test_irregular_names(self):
+        """Mostly regular names. The exceptions are assigned by hand in a listing."""
+        self.build(lambda w, s, k, n: f"{w}_{s}_{k}_{n}.png")
+        odd = self.root / "AliceSummer-extra.png"
+        Image.new("RGB", (90, 90)).save(odd)
+        rule, listing = "^([^_]+_[^_]+)_", self.runs / "groups.json"
+        self.runs.mkdir()
+        self.assertEqual(self.run_survey("--group", rule, "--save-groups", str(listing)), 2)
+        self.assertIn("AliceSummer-extra.png", self.out)
+        table = json.loads(listing.read_text())
+        self.assertEqual((len(table), table[str(odd)]), (25, None))
+        with self.assertRaises(ValueError):
+            grouping(str(listing))
+        table[str(odd)] = table[str(self.root / "alice_summer_cutscene_0.png")]
+        listing.write_text(json.dumps(table))
+        self.assertEqual(self.run_survey("--group", str(listing)), 0)
+        self.assertIn("4장 5개, 5장 1개", self.out)
+        images = survey.walk(self.root)
+        plan = Plan("2560:3,3072:1", 1, 42, "size", str(listing))
+        plan.arrange({str(p): (1, Image.open(p).size) for p in images if p.suffix == ".png"})
+        self.assertIn(str(odd), plan.used(1))  # The largest of its skin.
+        old = plan.text
+        listing.write_text(json.dumps(table | {str(odd): "alone"}))
+        self.assertNotEqual(old, Plan("2560:3,3072:1", 1, 42, "size", str(listing)).text)
+        self.assertEqual(self.run_survey("--group", str(listing)), 0)
+        self.assertIn("1장뿐인 묶음 1개", self.out)
+
+    def test_group_of(self):
+        self.assertEqual(grouping(None)("/a/b/c.png"), "/a/b")
+        self.assertEqual(grouping("^(.)")("/a/b/c.png"), ("/a/b", ("c",)))
+        self.assertEqual(grouping("/([^/]+)/[^/]+$")("/a/b/c.png"), ("b",))
+        self.assertIsNone(grouping("x")("/x/b/c.png"))
+        for bad in ("(", str(self.root / "none.json")):
+            with self.assertRaises((OSError, ValueError)):
+                grouping(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

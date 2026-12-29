@@ -1,0 +1,269 @@
+"""Look through an image folder: its layout, sizes, captions, and how the images group into skins.
+
+Only reads, unless --write creates the dataset config from what was found.
+"""
+
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shlex
+from statistics import median, pvariance
+import sys
+
+from PIL import Image, ImageDraw, ImageOps
+
+from rs_moss.schedule import grouping
+from tune import ROOT, SUFFIXES, compare_orders, options as tune_options
+
+SKIP = {"__MACOSX", "@eaDir", "__pycache__"}
+SEP, TOKEN = r"[-_. ]+", r"[^-_. /]+"
+CAPTIONS = (".txt", ".caption", ".json")
+
+
+def walk(root):
+    files = []
+    for folder, below, names in os.walk(root):
+        below[:] = sorted(d for d in below if not d.startswith(".") and d not in SKIP)
+        files += [Path(folder, n) for n in sorted(names) if not n.startswith(".")]
+    return files
+
+
+def probe(path):
+    try:
+        with Image.open(path) as image:
+            return dict(path=path, size=image.size, alpha="A" in image.getbands() or "transparency" in image.info,
+                        bytes=path.stat().st_size)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        return dict(path=path, error=str(exc)[:80])
+
+
+def patterns(root, images):
+    """Ways the skins could be told apart: (description, regex or None)."""
+    depth = max(len(i["path"].relative_to(root).parts) for i in images) - 1
+    base = "^" + re.escape(root.as_posix())
+    out, kinds = [], [re.escape(w) for w, *_, kind in words(root, images) if kind]
+    if kinds:
+        either = "|".join(kinds)
+        out.append(("이름에서 종류 단어 앞까지", f"(?i)^(.+?)[-_. ]*(?:{either})"))
+        if len({i["path"].parent for i in images}) > 1:
+            out.append(("이름에서 종류 단어 앞까지 (폴더 무시)", f"(?i)/([^/]+?)[-_. ]*(?:{either})[^/]*$"))
+    out += [("이름에서 끝 번호를 뗀 것", r"^(.+?)[-_. (]*\d*\)?$")]
+    out += [(f"폴더 {k}단계", f"{base}/([^/]+(?:/[^/]+){{{k - 1}}})/") for k in range(1, depth + 1)]
+    folders = len({i["path"].parent for i in images}) > 1
+    for k in range(1, 4):
+        lead, tail = f"({TOKEN}(?:{SEP}{TOKEN}){{{k - 1}}}){SEP}", f"(?:{SEP}{TOKEN}){{{k}}}"
+        out += [(f"이름 앞 {k}마디", f"^{lead}"), (f"이름에서 뒤 {k}마디를 뗀 것", f"^(.+){tail}$")]
+        if folders:
+            out += [(f"이름 앞 {k}마디 (폴더 무시)", f"/{lead}[^/]*$"),
+                    (f"이름에서 뒤 {k}마디를 뗀 것 (폴더 무시)", rf"/([^/]+){tail}\.[^./]+$")]
+    if folders:
+        out.append(("이름이 같은 것끼리 (폴더 무시)", r"/([^/]+)\.[^./]+$"))
+    return out
+
+
+def group(images, pattern):
+    find = grouping(pattern)
+    groups, lost = defaultdict(list), []
+    for i in images:
+        key = find(i["path"])
+        (lost if key is None else groups[key]).append(i)
+    return groups, lost
+
+
+def area(i):
+    return math.prod(i["size"])
+
+
+def rate(images, pattern):
+    groups, lost = group(images, pattern)
+    counts = sorted(map(len, groups.values())) or [0]
+    # A skin holds a handful of images of different sizes.
+    good = sum(len(g) for g in groups.values() if 2 <= len(g) <= 200 and len({area(i) for i in g}) > 1)
+    return dict(groups=len(groups), smallest=counts[0], middle=median(counts), largest=counts[-1], lost=len(lost),
+                fit=good / len(images), key=frozenset(frozenset(i["path"] for i in g) for g in groups.values()))
+
+
+def candidates(root, images):
+    seen, rows = set(), []
+    for name, pattern in patterns(root, images):
+        row = rate(images, pattern) | dict(name=name, pattern=pattern)
+        if row["groups"] > 1 and row["key"] not in seen:
+            seen.add(row["key"])
+            rows.append(row)
+    return sorted(rows, key=lambda r: (-round(r["fit"], 2), r["lost"]))
+
+
+def words(root, images):
+    """Words found in many paths: (word, images, usual size, whether it looks like a kind of picture).
+
+    Pictures of one kind have similar sizes. A skin's name appears on all sizes.
+    """
+    found = defaultdict(list)
+    for i in images:
+        text = i["path"].relative_to(root).with_suffix("").as_posix()
+        for word in {w.lower() for w in re.split(r"[-_. /()\[\]\d]+", text) if len(w) > 1}:
+            found[word].append(area(i))
+    def spread(areas):
+        return pvariance(math.log(a) for a in areas)
+
+    usual = spread(area(i) for i in images)
+    rows = [(w, len(a), median(a) / 1e6, spread(a) < 0.4 * usual) for w, a in found.items()
+            if len(a) >= max(2, 0.03 * len(images))]
+    return sorted(rows, key=lambda r: -r[1])[:15]
+
+
+def title(key):
+    if isinstance(key, tuple):
+        return " / ".join(title(k) for k in key)
+    return Path(key).name if key.startswith("/") else key
+
+
+def show_group(root, key, group, limit=10):
+    lines = [f"  [{title(key)}] {len(group)}장"]
+    for i in sorted(group, key=area, reverse=True)[:limit]:
+        lines.append(f"    {i['size'][0]}x{i['size'][1]}  {i['path'].relative_to(root)}")
+    return lines + [f"    … {len(group) - limit}장 더"] * (len(group) > limit)
+
+
+def sheet(root, groups, path, rows=6, columns=8, side=240):
+    """Small pictures of a few groups, largest original first, to check the grouping by eye."""
+    keys = sorted(groups, key=str)
+    keys = [keys[(2 * k + 1) * len(keys) // (2 * min(rows, len(keys)))] for k in range(min(rows, len(keys)))]
+    page = Image.new("RGB", (columns * side, len(keys) * (side + 16)), "white")
+    pen = ImageDraw.Draw(page)
+
+    def small(i):
+        with Image.open(i["path"]) as image:
+            image.draft("RGB", (side, side))
+            image.thumbnail((side - 6, side - 6))
+            return ImageOps.pad(image.convert("RGBA"), (side - 6, side - 6), color=(128, 128, 128, 255))
+
+    with ThreadPoolExecutor(4) as pool:
+        for row, key in enumerate(keys):
+            picked = sorted(groups[key], key=area, reverse=True)[:columns]
+            for column, (i, image) in enumerate(zip(picked, pool.map(small, picked))):
+                x, y = column * side, row * (side + 16)
+                page.paste(image, (x, y + 14), image)
+                pen.text((x + 2, y), f"{row + 1}-{column + 1}  {i['size'][0]}x{i['size'][1]}", fill="black")
+    page.save(path, quality=88)
+    return keys
+
+
+def config(images, extension):
+    lines = ["# Written by survey.py", "[general]", f'caption_extension = "{extension}"', "shuffle_caption = false",
+             "enable_bucket = true", "bucket_no_upscale = true", "bucket_reso_steps = 16", "", "[[datasets]]", "batch_size = 1"]
+    for folder in sorted({i["path"].parent for i in images}):  # sd-scripts does not look into subfolders.
+        lines += ["", "[[datasets.subsets]]", f"image_dir = {json.dumps(str(folder), ensure_ascii=False)}", "num_repeats = 1"]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("path", type=Path, help="Folder with the images, in any layout")
+    p.add_argument("--group", metavar="RULE", help="Try this --schedule-group and show the skins it finds")
+    p.add_argument("--save-groups", type=Path, metavar="FILE",
+                   help="With --group: list the group of every image in this .json file, to correct by hand")
+    p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
+    p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
+    a = p.parse_args(argv)
+    root = a.path.expanduser().resolve()
+    if not root.is_dir():
+        p.error(f"폴더가 없습니다: {root}")
+    try:
+        grouping(a.group)
+    except (OSError, ValueError) as exc:
+        p.error(f"--group: {exc}")
+    runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
+
+    files = walk(root)
+    with ThreadPoolExecutor(8) as pool:
+        found = list(pool.map(probe, (f for f in files if f.suffix.lower() in SUFFIXES)))
+    images, broken = [i for i in found if "size" in i], [i for i in found if "error" in i]
+    if not images:
+        print(f"✗ 이미지를 찾지 못했습니다: {root}")
+        return 2
+    others = Counter(f.suffix.lower() or "(없음)" for f in files if f.suffix.lower() not in SUFFIXES)
+    extension = max(CAPTIONS, key=lambda e: sum(i["path"].with_suffix(e).is_file() for i in images))
+    bare = [i for i in images if not i["path"].with_suffix(extension).is_file()]
+    folders = defaultdict(list)
+    for i in images:
+        folders[i["path"].parent].append(i)
+    alike = Counter((i["bytes"], i["size"]) for i in images)
+    twins = sum(n - 1 for n in alike.values())
+    names = Counter((i["path"].parent, i["path"].stem) for i in images)
+
+    print(f"# {root}\n이미지 {len(images)}장, 폴더 {len(folders)}개, 다른 파일 {dict(others.most_common(6))}")
+    print(f"캡션 {extension}: {len(images) - len(bare)}장 있음, {len(bare)}장 없음" + (f" 예) {bare[0]['path'].relative_to(root)}" if bare else ""))
+    for text, n in (("열 수 없음", len(broken)), ("투명도 있음", sum(i["alpha"] for i in images)),
+                    ("용량과 크기가 같아 중복으로 의심됨", twins), ("한 폴더에 이름이 같고 확장자만 다름", sum(n - 1 for n in names.values()))):
+        if n:
+            print(f"⚠ {text}: {n}장")
+    areas = sorted(map(area, images))
+    print("크기(백만 화소): " + ", ".join(f"{q}% {areas[min(len(areas) - 1, len(areas) * q // 100)] / 1e6:.1f}" for q in (0, 25, 50, 75, 100))
+          + "  (2560²=6.6, 3072²=9.4)")
+    print("\n## 폴더 (장수, 가운데 크기)")
+    for folder in sorted(folders)[:15]:
+        print(f"  {folder.relative_to(root)}/  {len(folders[folder])}장, {median(map(area, folders[folder])) / 1e6:.1f}")
+    if len(folders) > 15:
+        print(f"  … {len(folders) - 15}개 더")
+    print("\n## 자주 나오는 단어 (장수, 가운데 크기). *는 크기가 일정해서 그림 종류로 보이는 단어")
+    print("  " + ", ".join(f"{w}{'*' * kind} {n}장 {m:.1f}" for w, n, m, kind in words(root, images)))
+
+    if a.group is None:
+        print("\n## 스킨 묶음 후보. 이름을 보고 고르세요. 점수는 '크기가 다른 그림이 2장 이상 모인 묶음'에 든 이미지 비율일 뿐입니다")
+        rows = candidates(root, images)[:8]
+        for number, r in enumerate(rows, 1):
+            print(f"{number}. {r['name']}: {r['groups']}묶음, 묶음당 {r['smallest']}~{r['largest']}장 (가운데 {r['middle']:g}), 점수 {r['fit']:.0%}"
+                  + f", 해당 없음 {r['lost']}장" * bool(r["lost"]) + f"\n   --group {shlex.quote(r['pattern'])}")
+            groups, _ = group(images, r["pattern"])
+            keys = sorted(groups, key=str)
+            print("\n".join(show_group(root, keys[len(keys) // 2], groups[keys[len(keys) // 2]], 5)))
+        if not rows:
+            print("  찾지 못했습니다. 이름 규칙을 보고 정규식을 직접 만드세요")
+        return 0
+
+    groups, lost = group(images, a.group)
+    counts = Counter(map(len, groups.values()))
+    print(f"\n## 고른 묶음: {len(groups)}개. 장수별 묶음 수: " + ", ".join(f"{n}장 {c}개" for n, c in sorted(counts.items())[:20]))
+    if a.save_groups:
+        if a.save_groups.suffix != ".json" or a.save_groups.exists():
+            p.error("--save-groups: 새 .json 파일 이름을 주세요")
+        table = {str(i["path"]): title(key) if a.group.endswith(".json") or "/" in a.group else str(i["path"].parent.relative_to(root) / title(key[1]))
+                 for key, g in groups.items() for i in g} | {str(i["path"]): None for i in lost}
+        a.save_groups.write_text(json.dumps(dict(sorted(table.items())), indent=0, ensure_ascii=False))
+        print(f"묶음 목록: {a.save_groups} ({len(lost)}장은 null). 예외를 고친 뒤 --group {a.save_groups}")
+    if lost:
+        print(f"✗ 어느 묶음에도 들지 않는 이미지 {len(lost)}장. 규칙을 고치거나, --save-groups로 목록을 만들어 직접 지정하세요:")
+        print("\n".join(f"  {i['path'].relative_to(root)}" for i in lost[:10]))
+        return 2
+    runs.mkdir(parents=True, exist_ok=True)
+    picture = runs / "survey.jpg"
+    for number, key in enumerate(sheet(root, groups, picture), 1):
+        print(f"{number}행" + "\n".join(show_group(root, key, groups[key])))
+    print(f"미리보기: {picture} (한 줄이 한 묶음, 왼쪽부터 큰 원본)")
+    alone = sum(len(g) == 1 for g in groups.values())
+    if alone:
+        print(f"⚠ 1장뿐인 묶음 {alone}개. 이름이 조금 달라 떨어져 나온 것인지 확인하세요: "
+              + ", ".join(title(k) for k, g in groups.items() if len(g) == 1)[:400])
+    plan = tune_options(["--schedule", a.schedule, "--schedule-by", "size", "--schedule-group", a.group])
+    print("\n## 3072²를 주는 방식 비교\n" + "\n".join(
+        x.replace("▶", " ") for x in compare_orders(plan, [i | dict(repeats=1) for i in images])))
+    if a.write:
+        path = runs / "custom.toml"
+        text = config(images, extension)
+        if path.is_file() and path.read_text() != text:
+            print(f"✗ 이미 있는 설정이라 덮어쓰지 않았습니다: {path}")
+            return 3
+        path.write_text(text)
+        print(f"\n데이터 설정을 썼습니다: {path}")
+    print(f"tune.py에 넣을 값: --schedule-by size --schedule-group {shlex.quote(a.group)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

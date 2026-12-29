@@ -377,6 +377,11 @@ num_repeats = 1
             resumed, part = self.run_training("skins_again", *extra, "--resume",
                                               str(full / "moss_lora-step00000015-state"), epochs=3)
             self.assertEqual(part, log[15:])
+            import json
+            listing = self.root / "skins.json"
+            listing.write_text(json.dumps({str(p): p.name[0] for p in images.glob("*.png")}))
+            _, listed = self.run_training("skins_listed", *extra[:5], str(listing), epochs=3)
+            self.assertEqual(listed, log)
             with self.assertRaises(ValueError):
                 self.run_training("skins_other", *extra[:2], "--resume", str(full / "moss_lora-step00000015-state"), epochs=3)
 

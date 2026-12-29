@@ -64,8 +64,8 @@ def options(argv=None):
                    help="Split each epoch into resolution phases by share, such as 2560:75%%,3072:25%% or 2560:3,3072:1. Changes results.")
     p.add_argument("--schedule-by", choices=("turn", "size"), default="turn",
                    help="Who gets the higher resolutions. turn: all images in turn. size: the largest originals of each group.")
-    p.add_argument("--schedule-group", metavar="REGEX",
-                   help="With --schedule-by size: the part of a file name shared by one group. Default: its folder.")
+    p.add_argument("--schedule-group", metavar="RULE",
+                   help="With --schedule-by size: the part of a file name shared by one group, or of the whole path if it has a slash. Or a .json file with {path: group}. Default: its folder.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -82,10 +82,10 @@ def options(argv=None):
     if a.schedule_by == "size" and not a.schedule or a.schedule_group and a.schedule_by != "size":
         p.error("--schedule-group needs --schedule-by size, which needs --schedule")
     if a.schedule_group:
-        import re
+        from rs_moss.schedule import grouping
         try:
-            re.compile(a.schedule_group)
-        except re.error as exc:
+            grouping(a.schedule_group)
+        except (OSError, ValueError) as exc:
             p.error(f"--schedule-group: {exc}")
     if a.background:
         from PIL import ImageColor

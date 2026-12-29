@@ -13,7 +13,6 @@ from datetime import datetime
 import json
 import math
 import os
-import re
 from pathlib import Path
 import shlex
 import shutil
@@ -21,7 +20,7 @@ import subprocess
 import sys
 import tomllib
 
-from rs_moss.schedule import Plan, parse
+from rs_moss.schedule import Plan, grouping, parse
 
 ROOT = Path(__file__).resolve().parent
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -38,7 +37,7 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--schedule", metavar="PLAN", help="Such as 2560:75%%,3072:25%%")
     p.add_argument("--schedule-by", choices=("turn", "size"), default="turn", help="See train.py --help")
-    p.add_argument("--schedule-group", metavar="REGEX")
+    p.add_argument("--schedule-group", metavar="RULE")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
@@ -90,8 +89,8 @@ def options(argv=None, runs=None):
     if a.schedule_group and a.schedule_by != "size":
         p.error("--schedule-group needs --schedule-by size")
     try:
-        re.compile(a.schedule_group or "")
-    except re.error as exc:
+        grouping(a.schedule_group)
+    except (OSError, ValueError) as exc:
         p.error(f"--schedule-group: {exc}")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
@@ -311,7 +310,7 @@ def sample(images, top, folder, count=4):
         home.mkdir()
         for i in group:
             for source in filter(Path.is_file, (i["path"], i["caption"])):
-                shutil.copyfile(source, home / source.name)  # --schedule-group reads the name.
+                shutil.copyfile(source, home / source.name)
         keep = {k: v for k, v in group[0]["settings"].items()
                 if k not in block and k not in other}
         lines += ["[[datasets.subsets]]", f"image_dir = {json.dumps(str(home), ensure_ascii=False)}", "num_repeats = 1",
@@ -377,7 +376,7 @@ class Bench:
     def smoke(self, mode, flags):
         """Train and save for real, resume from the middle, and compare the two LoRAs."""
         plan = ",".join(f"{size}:1" for size, _ in self.a.entries)
-        flags = [*flags, "--schedule", plan, *order(self.a), "--epochs", "2", "--noise-levels", self.a.noise_levels]
+        flags = [*flags, "--schedule", plan, "--schedule-by", self.a.schedule_by, "--epochs", "2", "--noise-levels", self.a.noise_levels]
         every, total = max(1, self.count // 2), 2 * self.count
         folder, error = self.run("save", mode, [*flags, "--save-every-steps", str(every)])
         if error:

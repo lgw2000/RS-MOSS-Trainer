@@ -190,7 +190,7 @@ num_repeats = 2
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             self.tune("--schedule-by", "turn")
         self.assertEqual(self.tune("--change-fixed", "--schedule-group", "^x", "--check", "--name", "b"), 2)
-        self.assertIn("does not match", self.out)
+        self.assertIn("has no group for", self.out)
 
     def test_other_resolutions_are_caught(self):
         self.assertEqual(self.tune(side=512), 1)
