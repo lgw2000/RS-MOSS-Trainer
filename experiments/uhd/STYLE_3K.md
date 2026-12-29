@@ -12,6 +12,23 @@
 - **잠재값 캐시가 큽니다.** 3072² 한 장에 약 19 MB, 1만 장이면 약 190 GB입니다. 텍스트 캐시는 별도입니다.
 - `bucket_no_upscale = true`를 유지하세요. 3072²보다 작은 그림을 늘리면 흐려진 질감을 화풍으로 배웁니다.
 
+## VRAM에 맞는 경로 고르기
+
+이 폴더에는 [어텐션과 FFN 역전파 분리 + 중간값 무손실 압축](SPLIT_REPLAY.md)과 [dQ 버퍼 분할](LOW_MEMORY.md)이 있습니다. 손실이 없어 학습 결과는 그대로입니다. 다만 이 옵션들은 **기본 `boost`에서만** 켤 수 있습니다. `--ada-1k`와 `--blackwell`은 스왑 18로 고정되어 함께 지정하면 오류가 납니다.
+
+| 경로 | 4K 할당 피크 (실측) | 3072² 할당 피크 (추정) | 3072² 초/스텝 (추정, 4070 Ti SUPER) | 1K 속도 | 랭크 |
+|---|---:|---:|---:|---|---|
+| `--ada-1k`, `--blackwell` | 13.0 GB | **14.1~14.8 GB** | 32~37 | 가장 빠름 | 자유 |
+| `boost 40` + 분리·압축 | 6.6 GB | **6.7~7.5 GB** | 36~41 | 더 느림 (미측정) | 32/32만 |
+| 위 설정 + `MOSS_DQ_HEADS=4` | 6.0 GB | **6.0~6.8 GB** | 37~42 | 더 느림 (미측정) | 32/32만 |
+
+실측은 모두 RTX 4070 Ti SUPER이고 GB는 1,000 MiB 단위로 적었습니다. 카드 전체 사용량은 여기에 0.6~0.8 GB쯤 더해집니다. `--blackwell`의 4K 피크는 측정된 적이 없어 같은 구조인 Ada 값을 썼습니다.
+
+- **16GB**: `--ada-1k`나 `--blackwell`이 1K를 훨씬 빨리 처리하지만 3072²에서는 여유가 거의 없습니다. 화면 출력을 겸하면 특히 그렇습니다. 먼저 시험하고 메모리가 부족하면 분리·압축으로 바꾸세요.
+- **10~12GB**: 처음부터 분리·압축을 쓰세요.
+- **8GB**: 계산상 경계에 있고 실제 카드로 확인한 적이 없습니다.
+- 줄어든 VRAM은 시스템 RAM으로 옮겨집니다. 3072²에서는 활성값만 약 14 GiB라 `MOSS_RAM=16384`가 필요합니다. 4K에서 이 설정의 프로세스 RAM은 최대 28.7 GiB였으므로 **시스템 RAM 48GB 이상**을 권합니다.
+
 ## 1만 장을 모두 3072²로 돌리지 않는 이유
 
 | 1만 스텝 | RTX 4070 Ti SUPER | RTX 5060 Ti |
@@ -25,7 +42,7 @@
 
 ## 순서
 
-[예시 설정](../../examples/style-3072.toml)을 `$MOSS_RUNS/custom.toml`로 복사하고 경로를 바꾸세요. 아래는 RTX 50 시리즈용입니다. 40 시리즈는 `--blackwell`을 `--ada-1k`로 바꾸세요. 두 옵션 모두 스왑은 18로 고정입니다.
+[예시 설정](../../examples/style-3072.toml)을 `$MOSS_RUNS/custom.toml`로 복사하고 경로를 바꾸세요. 아래는 RTX 50 시리즈용입니다. 40 시리즈는 `--blackwell`을 `--ada-1k`로 바꾸세요. 두 옵션 모두 스왑은 18로 고정입니다. VRAM이 부족하면 아래 분리·압축 명령을 쓰세요.
 
 ```bash
 cd experiments/uhd
@@ -44,8 +61,22 @@ bash run.sh 0 custom boost 18 style2 --blackwell --rank 32 --epochs 2 \
   --resume "$MOSS_RUNS/style1/moss_lora-step00000250-state"
 ```
 
+**분리·압축으로 VRAM을 줄이려면** 새 터미널에서 다음을 설정하고 위 명령의 `boost 18`을 `boost 40`으로 바꾼 뒤 `--blackwell`/`--ada-1k`를 빼세요. 40 시리즈와 50 시리즈가 같습니다.
+
+```bash
+cd experiments/uhd
+export MOSS_RUNS="$PWD/runs/style" MOSS_CACHED=0 MOSS_STATS=1
+export MOSS_SPLIT_REPLAY=1 MOSS_ROUTE=a MOSS_CODEC=tile128 MOSS_KEEP=0 MOSS_BWD=wide MOSS_SITU=packet
+export MOSS_RAM=16384 MOSS_LIMIT=9216   # 부족하면 MOSS_DQ_HEADS=4 추가
+
+bash run.sh 0 custom boost 40 probe3k_low --audit 3
+bash run.sh 0 custom boost 40 style1_low --epochs 2 \
+  --noise-levels pretrain --save-every-steps 250 --save-state
+```
+
+`MOSS_LIMIT`는 PyTorch가 쓸 VRAM 상한(MiB)입니다. 첫 실행의 캐시 생성에도 적용되므로 거기서 메모리가 부족하면 첫 시험만 `MOSS_LIMIT`를 빼세요.
+
 - `--audit` 실행은 1,700초 뒤 강제 종료됩니다. 1번에는 이미지 두세 장만 담은 폴더를 쓰세요.
-- 메모리가 부족하면 RAM 여유에 따라 `MOSS_RAM=20480`을 시도하세요. 블록 입력만 약 9 GiB라 기본값 13,312 MiB에는 들어갑니다.
 - **노이즈 분포**: 화풍의 색과 구도는 노이즈가 많은 구간에서, 붓질은 적은 구간에서 주로 정해집니다. 해상도가 클수록 같은 노이즈에서도 큰 형태가 잘 보여 더 많은 노이즈가 필요하므로 `pretrain`을 먼저 권합니다. 붓질이 약하게 나오면 옵션을 빼고 비교하세요. [설명](../../docs/optimization-notes.md#디퓨전-학습-설정)
 - 끝까지 기다리지 말고 1,000~3,000스텝의 LoRA부터 같은 프롬프트와 시드로 비교하세요. 화풍은 전체 데이터를 다 보기 전에 충분히 잡힐 수 있습니다.
 
