@@ -489,6 +489,9 @@ def main():
                 snapshots.save(accelerator, total)
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = None  # Pillow refuses pictures above 179 megapixels.
     with ExitStack() as stack:
         if a.background:
             from rs_moss import background

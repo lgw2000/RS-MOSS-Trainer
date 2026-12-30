@@ -130,6 +130,7 @@ def scan(path):
     """Every training image with its size, transparency and dataset options."""
     from PIL import Image
 
+    Image.MAX_IMAGE_PIXELS = None  # As in train.py.
     spec = tomllib.loads(path.read_text())
     general, images, notes = spec.get("general", {}), [], defaultdict(list)
     for block in spec["datasets"]:

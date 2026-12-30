@@ -13,7 +13,7 @@ from PIL import Image
 
 import sample
 import survey
-from rs_moss.schedule import Plan
+from rs_moss.schedule import NAMES, Plan
 
 GROUP = r"^(.+?_\d+)_"
 SCHEDULE = "256:75%,512:25%"
@@ -112,6 +112,17 @@ class SampleTests(unittest.TestCase):
                 self.assertEqual(len(out), min(count, total))
                 many = sum(sample.area(i) > large for s in scenes for i in s)
                 self.assertGreaterEqual(sum(sample.area(i) > large for i in out), min(many, sample.math.ceil(len(out) * share)))
+
+    def test_names_from_the_viewer_and_very_large_originals(self):
+        for scene, count in (("cutscene_cutscene_char068001_default_loop_1", 6), ("standing_char068001_default_idle", 6)):
+            self.add(f"캐릭터_068001_{scene}", (100, 100), count)
+            self.add(f"캐릭터_068002_{scene}", (100, 100), count)
+        path = self.root / "캐릭터_068001_cutscene_cutscene_char068001_default_loop_2_009.png"
+        Image.new("1", (15344, 15704)).save(path)  # 241 megapixels, above Pillow's default limit.
+        self.assertEqual(self.run_it("--count", "4", "--group", NAMES), 0)
+        self.assertIn("스킨 2개", self.out)
+        self.assertNotIn("열 수 없는", self.out)
+        self.assertIn(path, self.drawn())
 
     def test_decomposed_korean_names_match(self):
         for form in ("NFC", "NFD"):

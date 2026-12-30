@@ -275,6 +275,9 @@ num_repeats = 2
         self.assertIn("투명도가 있는 이미지 1장", self.out)
         self.assertIn("캡션이 없는 이미지: 1개", self.out)
         self.assertIn("768²보다 작은 이미지 1장", self.out)
+        Image.new("1", (15344, 15704)).save(self.images / "huge.png")  # Above Pillow's default limit.
+        self.assertEqual(self.tune("--check"), 0)
+        self.assertNotIn("열 수 없는", self.out)
         (self.images / "bad.png").write_text("no")
         Image.new("RGB", (900, 900)).save(self.images / "0.jpg")
         self.assertEqual(self.tune("--check"), 2)

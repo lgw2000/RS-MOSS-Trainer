@@ -22,6 +22,8 @@ from PIL import Image, ImageDraw, ImageOps
 from rs_moss.schedule import NAMES, grouping
 from tune import ROOT, SUFFIXES, compare_orders, options as tune_options
 
+Image.MAX_IMAGE_PIXELS = None  # Pillow refuses pictures above 179 megapixels. Originals can be 15,000 pixels wide.
+
 SKIP = {"__MACOSX", "@eaDir", "__pycache__"}
 SEP, TOKEN = r"[-_. ]+", r"[^-_. /]+"
 CAPTIONS = (".txt", ".caption", ".json")
