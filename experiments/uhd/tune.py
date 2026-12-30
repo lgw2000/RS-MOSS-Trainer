@@ -227,6 +227,8 @@ def check(a, gpu, models, runs):
             warn.append(f"전력 제한이 {gpu['power.limit']}W로 낮습니다 (최대 {gpu['power.max_limit']}W)")
     except ValueError:
         pass
+    if lazy := sorted(k for k in os.environ if k.startswith("MOSS_LAZY_")):
+        stop.append(f"{', '.join(lazy)}이 켜져 있습니다. 학습을 망가뜨리는 실험 옵션입니다(LAZY.md). unset하고 다시 실행하세요")
     for name in (".runtime/revision", "rs_moss/build/kv.so", "rs_moss/build/ada_dstream.so"):
         if not (ROOT / name).is_file():
             stop.append(f"{name}이 없습니다. bash setup.sh를 실행하세요")
@@ -451,6 +453,7 @@ def training(a, runs, mode, flags, seconds):
     args = [*flags, "--schedule", a.schedule, *order(a), *choices(a), "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
             "--save-every-steps", str(every), "--save-state"]
     return (f"#!/bin/bash\nset -eu\ncd {shlex.quote(str(ROOT))}\n"
+            "unset ${!MOSS_LAZY_@}\n"  # Ruins training. See LAZY.md.
             f"export MOSS_RUNS={shlex.quote(str(runs))} MOSS_CACHED=0 MOSS_STATS=1 MOSS_PYTHON={shlex.quote(sys.executable)}\n"
             + "".join(f"export {k}={shlex.quote(os.environ[k])}\n" for k in ("MOSS_MODELS", "MOSS_TOKENIZER") if k in os.environ)
             + f"exec bash run.sh {a.gpu} custom {mode} 18 {a.name} {shlex.join(args)}\n")

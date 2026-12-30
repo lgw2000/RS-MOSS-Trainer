@@ -31,6 +31,7 @@ from rs_moss.schedule import expand, parse
 import tomllib
 argv = sys.argv[3:]
 assert sys.argv[1:3] == ["-Bu", "train.py"]
+assert not any(k.startswith("MOSS_LAZY_") for k in os.environ)
 a = train.options(argv)
 train.dataset_check(a.dataset)
 spec = tomllib.loads(a.dataset.read_text())
@@ -154,7 +155,8 @@ num_repeats = 2
         for text in ("--big-vram", "--schedule 512:75%,768:25%", "--rank 64", "--noise-levels pretrain", "--save-state"):
             self.assertIn(text, script)
         self.assertNotIn("gb206", script)
-        subprocess.run(["bash", self.work / "train.sh"], check=True, capture_output=True)
+        with patch.dict(os.environ, MOSS_LAZY_KEEP="0.5"):  # The stand-in trainer stops if this arrives.
+            subprocess.run(["bash", self.work / "train.sh"], check=True, capture_output=True)
         self.assertTrue((self.runs / "style1/moss_lora.safetensors").is_file())
         self.assertEqual(self.tune("--check"), 2)  # The name is taken now.
 
@@ -272,6 +274,10 @@ num_repeats = 2
                 self.card = CARD | change
                 self.assertEqual(self.tune(), 2)
                 self.assertIn(text, self.out)
+        self.card = dict(CARD)
+        with patch.dict(os.environ, MOSS_LAZY_KEEP="0.5"):
+            self.assertEqual(self.tune(), 2)
+        self.assertIn("MOSS_LAZY_KEEP", self.out)
         self.card = CARD | {"power.limit": "300.00"}
         with patch("tune.shutil.disk_usage", return_value=shutil._ntuple_diskusage(1, 1, 0)):
             self.assertEqual(self.tune(), 2)
