@@ -16,6 +16,7 @@ import shlex
 from statistics import median, pvariance
 import sys
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 from rs_moss.schedule import grouping
@@ -86,8 +87,8 @@ def area(i):
 def rate(images, pattern):
     groups, lost = group(images, pattern)
     counts = sorted(map(len, groups.values())) or [0]
-    # A skin holds a handful of images of different sizes.
-    good = sum(len(g) for g in groups.values() if 2 <= len(g) <= 200 and len({area(i) for i in g}) > 1)
+    # A skin holds images of different sizes, and maybe many frames of each.
+    good = sum(len(g) for g in groups.values() if len({area(i) for i in g}) > 1)
     return dict(groups=len(groups), smallest=counts[0], middle=median(counts), largest=counts[-1], lost=len(lost),
                 fit=good / len(images), key=frozenset(frozenset(i["path"] for i in g) for g in groups.values()))
 
@@ -99,7 +100,7 @@ def candidates(root, images):
         if row["groups"] > 1 and row["key"] not in seen:
             seen.add(row["key"])
             rows.append(row)
-    return sorted(rows, key=lambda r: (-round(r["fit"], 2), r["lost"]))
+    return sorted(rows, key=lambda r: (-round(r["fit"], 2), r["lost"], -r["groups"]))
 
 
 def words(root, images):
@@ -127,9 +128,17 @@ def title(key):
     return Path(key).name if key.startswith("/") else key
 
 
+def spread_out(group, limit):
+    """A few images from the largest to the smallest, so that many frames of one scene do not fill the list."""
+    group = sorted(group, key=lambda i: (-area(i), str(i["path"])))
+    if len(group) <= limit:
+        return group
+    return [group[round(k * (len(group) - 1) / (limit - 1))] for k in range(limit)]
+
+
 def show_group(root, key, group, limit=10):
     lines = [f"  [{title(key)}] {len(group)}장"]
-    for i in sorted(group, key=area, reverse=True)[:limit]:
+    for i in spread_out(group, limit):
         lines.append(f"    {i['size'][0]}x{i['size'][1]}  {i['path'].relative_to(root)}")
     return lines + [f"    … {len(group) - limit}장 더"] * (len(group) > limit)
 
@@ -149,7 +158,7 @@ def sheet(root, groups, path, rows=6, columns=8, side=240):
 
     with ThreadPoolExecutor(4) as pool:
         for row, key in enumerate(keys):
-            picked = sorted(groups[key], key=area, reverse=True)[:columns]
+            picked = spread_out(groups[key], columns)
             for column, (i, image) in enumerate(zip(picked, pool.map(small, picked))):
                 x, y = column * side, row * (side + 16)
                 page.paste(image, (x, y + 14), image)
@@ -220,6 +229,14 @@ def report_labels(root, images):
     show("오타로 의심되는 비슷한 이름", close)
     show("작가와 캐릭터에 같은 이름", sorted(set(count["artist"]) & set(count["character"])))
     show("한 의상에 작가가 둘 이상 (번호가 겹쳤는지 확인)", [f"{w} {o}: {', '.join(sorted(by[w, o]))}" for w, o in skins if len(by[w, o]) > 1])
+    wearers = defaultdict(set)
+    for who, outfit in skins:
+        wearers[outfit].add(who)
+    reused = [f"{o}: {', '.join(sorted(w)[:4])}" + " …" * (len(w) > 4) for o, w in sorted(wearers.items()) if len(w) > 1]
+    if reused:
+        show("같은 의상 번호를 쓰는 캐릭터가 여럿 (번호만으로는 의상이 구분되지 않음)", reused)
+    else:
+        print("  의상 번호는 캐릭터끼리 겹치지 않음")
     show("이름 뒤에 설명이 없음", [str(i["path"].relative_to(root)) for i in named if not i["rest"]])
 
     def inside(i):
@@ -230,6 +247,82 @@ def report_labels(root, images):
         show("파일 경로에 캡션의 캐릭터 이름이 없음 (잘못 붙은 캡션인지 확인)",
              [f"{i['path'].relative_to(root)} → {i['label']['character']}" for i in odd])
     return skins
+
+
+FRAME = re.compile(r"^(.*?)[-_. (]*(\d+)\)?$")
+LEVELS = (0.03, 0.06, 0.12)
+
+
+def sequences(images):
+    """Images whose names differ only in the last number, in order."""
+    out = defaultdict(list)
+    for i in images:
+        match = FRAME.match(i["path"].stem)
+        if match and match[1]:
+            out[i["path"].parent, match[1]].append((int(match[2]), str(i["path"]), i))
+    return {k: [i for *_, i in sorted(v, key=lambda x: x[:2])] for k, v in out.items() if len(v) > 1}
+
+
+def thumb(i, side=96):
+    with Image.open(i["path"]) as image:
+        image.draft("RGB", (side, side))
+        image = image.convert("RGBA").resize((side, side), Image.Resampling.BOX, reducing_gap=2)
+        flat = Image.new("RGBA", image.size, (128, 128, 128, 255))
+        flat.alpha_composite(image)
+    return np.asarray(flat.convert("RGB"), np.int16)
+
+
+def distinct(pictures, level):
+    """Greedy choice of pictures that differ from every earlier choice in at least one of 144 tiles."""
+    kept = []
+    for k, picture in enumerate(pictures):
+        if kept:
+            gap = np.abs(np.stack([pictures[j] for j in kept]) - picture).reshape(len(kept), 12, 8, 12, 8, 3)
+            if (gap.mean(axis=(2, 4, 5)).max(axis=(1, 2)) / 255).min() < level:
+                continue
+        kept.append(k)
+    return kept
+
+
+def report_frames(root, images, path):
+    runs = sequences(images)
+    if not runs:
+        print("이름 끝의 번호만 다른 그림이 없습니다")
+        return
+    lengths = sorted(map(len, runs.values()))
+    inside = sum(lengths)
+    print(f"이어지는 그림 {len(runs)}묶음, {inside}장 (묶음당 {lengths[0]}~{lengths[-1]}장, 가운데 {median(lengths):g}). 나머지 {len(images) - inside}장은 낱장")
+    kept = {level: 0 for level in LEVELS}
+    rows, longest = [], sorted(runs, key=lambda k: -len(runs[k]))
+    with ThreadPoolExecutor(8) as pool:
+        for key in longest:
+            pictures = list(pool.map(thumb, runs[key]))
+            chosen = {level: distinct(pictures, level) for level in LEVELS}
+            for level in LEVELS:
+                kept[level] += len(chosen[level])
+            if len(rows) < 8:
+                name = (key[0] / key[1]).relative_to(root)
+                rows.append(f"  {name}: {len(pictures)}장 → " + ", ".join(str(len(chosen[x])) for x in LEVELS))
+                strip(pictures, chosen, path, len(rows))
+    total = len(images)
+    for level, text in zip(LEVELS, ("거의 똑같은 것만 뺌", "작은 움직임까지 뺌", "큰 차이만 남김")):
+        n = total - inside + kept[level]
+        print(f"  {text} (기준 {level:.0%}): 전체 {total}장 중 {n}장이 서로 다름 ({n / total:.0%})")
+    print("긴 묶음부터 (기준 3%, 6%, 12%에서 남는 장수):\n" + "\n".join(rows))
+    print(f"미리보기: {path} (긴 묶음 8개에서 고르게 뽑은 16장. 초록 점은 순서대로 기준 3%, 6%, 12%에서 남는 그림)")
+
+
+def strip(pictures, chosen, path, row, columns=16, side=96):
+    page = Image.open(path).convert("RGB") if row > 1 else Image.new("RGB", (columns * side, 8 * (side + 10)), "white")
+    pen = ImageDraw.Draw(page)
+    count = min(columns, len(pictures))
+    for column in range(count):
+        k, y = column * len(pictures) // count, (row - 1) * (side + 10)
+        page.paste(Image.fromarray(pictures[k].astype(np.uint8)), (column * side, y + 10))
+        for dot, level in enumerate(LEVELS):
+            pen.ellipse((column * side + 10 * dot + 2, y + 2, column * side + 10 * dot + 8, y + 8),
+                        fill="green" if k in chosen[level] else "lightgray")
+    page.save(path)
 
 
 def save_groups(p, path, table):
@@ -249,6 +342,7 @@ def main(argv=None):
     p.add_argument("--captions", nargs="?", const="", metavar="REGEX",
                    help="Read artist, character and outfit from the start of each caption, check them, and group by "
                         "character and outfit. REGEX with those three named groups replaces the usual forms")
+    p.add_argument("--frames", action="store_true", help="Measure how many numbered frames look almost the same. Opens every image")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
     p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
     a = p.parse_args(argv)
@@ -298,6 +392,12 @@ def main(argv=None):
         print(f"  … {len(folders) - 15}개 더")
     print("\n## 자주 나오는 단어 (장수, 가운데 크기). *는 크기가 일정해서 그림 종류로 보이는 단어")
     print("  " + ", ".join(f"{w}{'*' * kind} {n}장 {m:.1f}" for w, n, m, kind in words(root, images)))
+
+    if a.frames:
+        runs.mkdir(parents=True, exist_ok=True)
+        print("\n## 비슷한 프레임. 이미지는 그대로 둡니다")
+        report_frames(root, images, runs / "frames.png")
+        return 0
 
     if a.captions is not None:
         rule, missing = read_labels(images, extension, a.captions)

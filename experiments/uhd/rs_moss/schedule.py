@@ -154,9 +154,12 @@ class Plan:
             for start, stop, ties in self.groups:
                 # Each group keeps its slots, in order of resolution. Equal sizes take turns.
                 ordered = sorted(table[start:stop], key=lambda e: self.entries[e][0])
-                ranked = [t[(k + epoch) % len(t)] for t in ties for k in range(len(t))]
-                for i, e in zip(ranked, ordered):
-                    table[i] = e
+                for tie in ties:
+                    part, ordered = ordered[:len(tie)], ordered[len(tie):]
+                    # Move on by as many as got the best slots, so that the next epoch serves others.
+                    step = epoch * (part.count(part[-1]) if part[0] != part[-1] else 0)
+                    for k, e in enumerate(part):
+                        table[tie[(k + step) % len(tie)]] = e
             self.tables[epoch] = table
         return self.tables[epoch][item]
 

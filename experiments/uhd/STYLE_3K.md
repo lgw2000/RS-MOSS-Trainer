@@ -28,6 +28,8 @@ bash setup.sh && source .venv/bin/activate
 export MOSS_RUNS=/영구볼륨/style MOSS_MODELS=/영구볼륨/models
 python survey.py /이미지/폴더                                 # 구조와 스킨 묶음 후보 조사
 python survey.py /이미지/폴더 --group '<고른 규칙>' --write    # 묶음 확인, custom.toml 만들기
+python survey.py /이미지/폴더 --captions                      # 캡션의 작가, 캐릭터, 의상 번호 검사
+python survey.py /이미지/폴더 --frames                        # 비슷한 프레임이 얼마나 되는지
 python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white --check   # 서버와 데이터만 점검
 python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white           # 전체 테스트
 ```

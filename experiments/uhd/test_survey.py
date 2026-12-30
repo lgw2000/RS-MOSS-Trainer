@@ -10,6 +10,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
 import survey
@@ -54,6 +55,7 @@ class SurveyTests(unittest.TestCase):
             "no separators": lambda w, s, k, n: f"{w.title()}{s.title()} {k.title()}{n}.png",
             "spaces": lambda w, s, k, n: f"{w} ({s} dress)-{k} {n}.png",
             "numbered only": lambda w, s, k, n: f"{w}_{s}{list(KINDS).index(k) * 2 + n}.png",
+            "frames": lambda w, s, k, n: f"{w}_{SKINS.index((w, s)):02d}_{k}_{n:04d}.png",
             "character folders": lambda w, s, k, n: f"{w}/{s}-{k}-{n}.png",
             "kind folders": lambda w, s, k, n: f"{k}/{w}_{s}_{n}.png",
             "kind first": lambda w, s, k, n: f"{k}/{w}/{s}_{n}.png",
@@ -122,11 +124,47 @@ class SurveyTests(unittest.TestCase):
                 self.assertEqual(self.run_survey("--captions", "--save-groups", str(listing)), 0, self.out)
                 self.assertIn("작가 3명, 캐릭터 3명, 의상(캐릭터+번호) 5벌, 의상당 4~4장", self.out)
                 self.assertIn("여러 작가가 그린 캐릭터: 0명", self.out)
-                self.assertNotIn("⚠", self.out.split("## 캡션의")[1])
+                self.assertIn("1: alice, bob, carol", self.out)
+                self.assertEqual(self.out.split("## 캡션의")[1].count("⚠"), 1)
                 self.assertEqual(set(json.loads(listing.read_text()).values()), {"alice 1", "alice 2", "bob 1", "bob 12", "carol 1"})
                 self.assertEqual(self.run_survey("--group", str(listing), "--write"), 0)
                 self.assertIn("고른 묶음: 5개. 장수별 묶음 수: 4장 5개", self.out)
                 (self.runs / "custom.toml").unlink()
+
+    def test_preview_covers_every_kind(self):
+        for kind in ("inter", "stand"):
+            for k in range(40):
+                self.caption(f"alice_01_{kind}_{k:04d}", None)
+                self.caption(f"bob_02_{kind}_{k:04d}", None)
+        self.assertEqual(self.run_survey("--group", r"^(.+?_\d+)_"), 0)
+        shown = self.out.split("1행")[1].split("2행")[0]
+        for text in ("inter_0000", "stand_0039", "alice_01] 80장", "70장 더"):
+            self.assertIn(text, shown)
+
+    def test_outfit_numbers_of_their_own(self):
+        for who, outfit in (("alice", "01"), ("alice", "02"), ("bob", "04")):
+            self.caption(f"{who}_{outfit}_stand_0001", f"nin8, {who}, {outfit}, smile")
+        self.assertEqual(self.run_survey("--captions"), 0)
+        self.assertIn("의상 번호는 캐릭터끼리 겹치지 않음", self.out)
+
+    def test_similar_frames(self):
+        self.root.mkdir()
+        base = np.random.default_rng(0).integers(0, 256, (96, 96, 3), dtype=np.uint8).repeat(4, 0).repeat(4, 1)
+        for k in range(12):
+            moved = base.copy()
+            if k % 6 >= 3:  # Loops between two poses. Only a small part moves.
+                moved[40:120, 40:120] = 255 - moved[40:120, 40:120]
+            moved[0, k] = 0
+            Image.fromarray(moved).save(self.root / f"alice_01_cutscene_{k:04d}.png")
+            Image.fromarray(np.roll(base, 40 * k, 0)).save(self.root / f"alice_01_interaction_{k:04d}.png")
+        Image.fromarray(base).save(self.root / "alice_01_standing.png")
+        self.assertEqual(self.run_survey("--frames"), 0)
+        for text in ("이어지는 그림 2묶음, 24장 (묶음당 12~12장", "나머지 1장은 낱장", "alice_01_cutscene: 12장 → 2, 2, 2",
+                     "거의 똑같은 것만 뺌 (기준 3%): 전체 25장 중 "):
+            self.assertIn(text, self.out)
+        self.assertGreaterEqual(int(re.search(r"interaction: 12장 → (\d+)", self.out)[1]), 6)
+        self.assertEqual(len(list(self.root.iterdir())), 25)
+        self.assertTrue((self.runs / "frames.png").is_file())
 
     def test_caption_mistakes(self):
         for k in range(8):
@@ -141,7 +179,7 @@ class SurveyTests(unittest.TestCase):
         listing = self.runs / "g.json"
         self.assertEqual(self.run_survey("--captions", "--save-groups", str(listing)), 2)
         for text in ("맞지 않는 캡션 2장", "alice_f.png: 'a girl, smile'", "alice_g.png: '(캡션 없음)'", "alice 10장 / Alice 1장", "3 10장 / 03 1장",
-                     "alice 11장 / alicee 1장", "alice 3: kim7, nin8", "여러 작가가 그린 캐릭터: 1명", "설명이 없음: 1건. alice_d.png",
+                     "alice 11장 / alicee 1장", "alice 3: kim7, nin8", "여러 작가가 그린 캐릭터: 1명", "번호만으로는 의상이 구분되지 않음): 1건. 3: alice, alicee", "설명이 없음: 1건. alice_d.png",
                      "alice_e.png → bob"):
             self.assertIn(text, self.out)
         table = json.loads(listing.read_text())

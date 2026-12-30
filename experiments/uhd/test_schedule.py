@@ -109,6 +109,15 @@ class ScheduleTests(unittest.TestCase):
         top = Counter(plan.items[i][0] for e in range(4) for i in range(8) if plan.entry(e, i))
         self.assertEqual(top, {f"/d/a_{k}.png": 2 for k in range(4)})
 
+    def test_frames_of_one_size_all_get_a_turn(self):
+        # 1 skin: 200 standing and 800 interaction frames. 250 slots a epoch, so four epochs cover 800.
+        images = {f"/d/a_01_stand_{k:04d}.png": (1, (9, 9)) for k in range(200)}
+        images |= {f"/d/a_01_inter_{k:04d}.png": (1, (20, 20)) for k in range(800)}
+        plan = self.by_size(images, group=r"^(\w+?_\d+)_")
+        self.assertEqual(plan.used(1), {p for p in images if "inter" in p})
+        top = Counter(plan.items[i][0] for e in range(4) for i in range(1000) if plan.entry(e, i))
+        self.assertEqual(set(top.values()), {1, 2})
+
     def test_any_mixture_and_repeats(self):
         images = {f"/{s}/{k}.png": (2, (100 * k + 1, 10)) for s in "ab" for k in range(5)}
         plan = self.by_size(images, "3072:30%,1024:20%,2560:50%", 1, None)  # Not listed by size.
