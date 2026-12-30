@@ -141,6 +141,31 @@ class SurveyTests(unittest.TestCase):
         for text in ("inter_0000", "stand_0039", "alice_01] 80장", "70장 더"):
             self.assertIn(text, shown)
 
+    def test_folder_without_outfits(self):
+        top = self.root
+        for folder, names in (("A", ("nin8, alice, 01, smile",) * 4), ("C", ("fanart, carol, smile", "fanart, carol, run", "nin8, carol, sit", " "))):
+            self.root = top / folder
+            for k, text in enumerate(names):
+                self.caption(f"x_{k}", text)
+        self.root = top
+        self.assertEqual(self.run_survey("--captions"), 2)
+        self.assertIn("맞지 않는 캡션 4장", self.out)
+        listing = self.runs / "g.json"
+        self.assertEqual(self.run_survey("--captions", "--whole", "C", "--save-groups", str(listing)), 2)
+        for text in ("C: 의상 번호 없이 통째로 한 묶음, 4장", "'fanart' 2장, 'nin8' 1장", "'carol' 3장", "빈 이미지 1장: C/x_3.png",
+                     "작가 이름 'nin8'이 들어 있음: 1장 예) C/x_2.png"):
+            self.assertIn(text, self.out)
+        self.assertNotIn("맞지 않는 캡션", self.out)
+        self.assertEqual(sorted(json.loads(listing.read_text()).values()), ["nin8 alice 1"] * 4 + ["whole C"] * 4)
+        (top / "C/x_3.txt").write_text("fanart, carol, sit")
+        self.assertEqual(self.run_survey("--captions", "--whole", "C"), 0)
+        self.assertEqual(self.run_survey("--group", str(listing)), 0)
+        self.assertIn("고른 묶음: 2개", self.out)
+        for wrong in (("--whole", "C"), ("--captions", "--whole", "Z"), ("--captions", "--whole", "C", "--whole", "."),
+                      ("--captions", "--whole", ".")):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                self.run_survey(*wrong)
+
     def test_outfit_numbers_of_their_own(self):
         for who, outfit in (("alice", "01"), ("alice", "02"), ("bob", "04")):
             self.caption(f"{who}_{outfit}_stand_0001", f"nin8, {who}, {outfit}, smile")

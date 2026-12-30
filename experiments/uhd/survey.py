@@ -249,6 +249,26 @@ def report_labels(root, images):
     return skins
 
 
+def report_whole(root, folder, images, extension, artists):
+    """A folder without outfit numbers. Returns the images without a caption."""
+    texts = {}
+    for i in images:
+        path = i["path"].with_suffix(extension)
+        texts[i["path"]] = path.read_text(encoding="utf-8-sig", errors="replace").strip() if path.is_file() else ""
+    empty = [p for p, t in texts.items() if not t]
+    print(f"\n## {folder}: 의상 번호 없이 통째로 한 묶음, {len(images)}장")
+    for place in range(2):
+        parts = Counter(x[place].strip()[:40] for x in (t.split(",") for t in texts.values() if t) if len(x) > place)
+        print(f"  캡션의 {place + 1}번째 단어: " + ", ".join(f"{w!r} {n}장" for w, n in parts.most_common(5)) + " …" * (len(parts) > 5))
+    if empty:
+        print(f"✗ 캡션이 없거나 빈 이미지 {len(empty)}장: " + ", ".join(str(p.relative_to(root)) for p in empty[:8]))
+    for artist in sorted(artists):
+        found = [p for p, t in texts.items() if artist in {plain(x) for x in t.split(",")}]
+        if found:
+            print(f"⚠ 다른 데이터의 작가 이름 {artist!r}이 들어 있음: {len(found)}장 예) {found[0].relative_to(root)}. 화풍이 섞입니다")
+    return empty
+
+
 FRAME = re.compile(r"^(.*?)[-_. (]*(\d+)\)?$")
 LEVELS = (0.03, 0.06, 0.12)
 
@@ -342,6 +362,9 @@ def main(argv=None):
     p.add_argument("--captions", nargs="?", const="", metavar="REGEX",
                    help="Read artist, character and outfit from the start of each caption, check them, and group by "
                         "artist, character and outfit. REGEX with those three named groups replaces the usual forms")
+    p.add_argument("--whole", action="append", default=[], metavar="FOLDER",
+                   help="With --captions: a folder inside PATH whose captions have no outfit number. All of it is one group. "
+                        "May be repeated")
     p.add_argument("--frames", action="store_true", help="Measure how many numbered frames look almost the same. Opens every image")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
     p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
@@ -355,6 +378,8 @@ def main(argv=None):
             raise ValueError("--captions needs the named groups artist, character and outfit")
     except (OSError, ValueError, re.error) as exc:
         p.error(str(exc))
+    if a.whole and a.captions is None:
+        p.error("--whole goes with --captions")
     if a.captions is not None and a.group:
         p.error("--captions and --group are separate steps")
     runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
@@ -400,6 +425,17 @@ def main(argv=None):
         return 0
 
     if a.captions is not None:
+        whole = {}
+        for folder in a.whole:
+            whole[folder] = [i for i in images if (root / folder).resolve() in i["path"].resolve().parents]
+            if not whole[folder]:
+                p.error(f"--whole: no images in {root / folder}")
+        apart = {str(i["path"]): f"whole {folder}" for folder, items in whole.items() for i in items}
+        if len(apart) < sum(map(len, whole.values())):
+            p.error("--whole: folders overlap")
+        images = [i for i in images if str(i["path"]) not in apart]
+        if not images:
+            p.error("--whole: covers every image. --captions is not needed then")
         rule, missing = read_labels(images, extension, a.captions)
         print(f"\n## 캡션의 작가, 캐릭터, 의상. 읽은 형식: {rule}")
         if missing:
@@ -411,12 +447,14 @@ def main(argv=None):
         if len(missing) == len(images):
             return 2
         skins = report_labels(root, images)
+        artists = {plain(i["label"]["artist"]) for i in images if i["label"]}
+        empty = [x for folder, items in whole.items() for x in report_whole(root, folder, items, extension, artists)]
         if a.save_groups:
             # The artist is part of the group: fan art must not compete with the originals for the high resolution.
             table = {str(i["path"]): " ".join(plain(i["label"][k]) for k in ("artist", "character", "outfit"))
                      for g in skins.values() for i in g}
-            save_groups(p, a.save_groups, table | {str(i["path"]): None for i in missing})
-        return 2 if missing else 0
+            save_groups(p, a.save_groups, table | apart | {str(i["path"]): None for i in missing})
+        return 2 if missing or empty else 0
 
     if a.group is None:
         print("\n## 스킨 묶음 후보. 이름을 보고 고르세요. 점수는 '크기가 다른 그림이 2장 이상 모인 묶음'에 든 이미지 비율일 뿐입니다")
