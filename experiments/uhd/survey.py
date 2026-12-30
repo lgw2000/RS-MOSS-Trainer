@@ -6,6 +6,7 @@ Only reads, unless --write creates the dataset config from what was found.
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from difflib import get_close_matches
 import json
 import math
 import os
@@ -23,6 +24,9 @@ from tune import ROOT, SUFFIXES, compare_orders, options as tune_options
 SKIP = {"__MACOSX", "@eaDir", "__pycache__"}
 SEP, TOKEN = r"[-_. ]+", r"[^-_. /]+"
 CAPTIONS = (".txt", ".caption", ".json")
+# "nin8, alice, 3, standing, ..." or the same without commas. The outfit has a number.
+LABELS = (r"^\s*(?P<artist>[^,\n]+),\s*(?P<character>[^,\n]+),\s*(?P<outfit>[^,\n]*\d[^,\n]*)",
+          r"^\s*(?P<artist>[^\s,]+)\s+(?P<character>[^\s,]+)\s+(?P<outfit>[^\s,]*\d[^\s,]*)")
 
 
 def walk(root):
@@ -162,12 +166,89 @@ def config(images, extension):
     return "\n".join(lines) + "\n"
 
 
+def plain(text):
+    """One spelling for names that only differ in case, spaces or leading zeros."""
+    return re.sub(r"\d+", lambda m: str(int(m[0])), re.sub(r"[\s_-]+", " ", text).strip().casefold())
+
+
+def read_labels(images, extension, rule):
+    """Artist, character and outfit from the start of each caption. Returns (rule used, images without them)."""
+    texts = {}
+    for i in images:
+        path = i["path"].with_suffix(extension)
+        texts[i["path"]] = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
+    rules = [re.compile(r) for r in ([rule] if rule else LABELS)]
+    best = max(rules, key=lambda r: sum(bool(r.search(t)) for t in texts.values()))
+    for i in images:
+        match = best.search(texts[i["path"]])
+        i["label"] = {k: v.strip() for k, v in match.groupdict().items()} if match else None
+        i["rest"] = texts[i["path"]][match.end():].strip(" ,\n") if match else ""
+    return best.pattern, [i for i in images if i["label"] is None]
+
+
+def report_labels(root, images):
+    named = [i for i in images if i["label"]]
+
+    def show(text, items):
+        if items:
+            print(f"⚠ {text}: {len(items)}건. " + "; ".join(items[:8]) + " …" * (len(items) > 8))
+
+    count = {k: Counter(plain(i["label"][k]) for i in named) for k in ("artist", "character", "outfit")}
+    skins, by, spelled = defaultdict(list), defaultdict(set), defaultdict(Counter)
+    for i in named:
+        artist, who, outfit = (plain(i["label"][k]) for k in ("artist", "character", "outfit"))
+        skins[who, outfit].append(i)
+        by[who].add(artist)
+        by[who, outfit].add(artist)
+        for k, v in i["label"].items():
+            spelled[k, plain(v)][v] += 1
+    sizes = sorted(map(len, skins.values()))
+    print(f"작가 {len(count['artist'])}명, 캐릭터 {len(count['character'])}명, 의상(캐릭터+번호) {len(skins)}벌, "
+          f"의상당 {sizes[0]}~{sizes[-1]}장 (가운데 {median(sizes):g}), 4장 미만인 의상 {sum(n < 4 for n in sizes)}벌")
+    print("  작가별 장수: " + ", ".join(f"{a} {n}" for a, n in count["artist"].most_common(12)) + " …" * (len(count["artist"]) > 12))
+    shared = [w for w in count["character"] if len(by[w]) > 1]
+    print(f"  여러 작가가 그린 캐릭터: {len(shared)}명" + (f" 예) {', '.join(shared[:5])}" if shared else ""))
+    show("표기가 섞인 이름", [" / ".join(f"{v} {n}장" for v, n in c.most_common()) for c in spelled.values() if len(c) > 1])
+    close = []
+    for kind in ("artist", "character"):
+        names = sorted(count[kind])
+        for k, name in enumerate(names[:3000]):
+            # Artist names such as nin8 and nin9 may both be right, so numbers must agree.
+            digits = re.sub(r"\D", "", name)
+            close += [f"{name} {count[kind][name]}장 / {x} {count[kind][x]}장"
+                      for x in get_close_matches(name, names[k + 1:], n=2, cutoff=0.85) if re.sub(r"\D", "", x) == digits]
+    show("오타로 의심되는 비슷한 이름", close)
+    show("작가와 캐릭터에 같은 이름", sorted(set(count["artist"]) & set(count["character"])))
+    show("한 의상에 작가가 둘 이상 (번호가 겹쳤는지 확인)", [f"{w} {o}: {', '.join(sorted(by[w, o]))}" for w, o in skins if len(by[w, o]) > 1])
+    show("이름 뒤에 설명이 없음", [str(i["path"].relative_to(root)) for i in named if not i["rest"]])
+
+    def inside(i):
+        return plain(i["label"]["character"]).replace(" ", "") in plain(i["path"].relative_to(root).as_posix()).replace(" ", "")
+
+    odd = [i for i in named if not inside(i)]
+    if len(odd) < 0.5 * len(named):  # Otherwise the files are simply named differently.
+        show("파일 경로에 캡션의 캐릭터 이름이 없음 (잘못 붙은 캡션인지 확인)",
+             [f"{i['path'].relative_to(root)} → {i['label']['character']}" for i in odd])
+    return skins
+
+
+def save_groups(p, path, table):
+    if path.suffix != ".json" or path.exists():
+        p.error("--save-groups: 새 .json 파일 이름을 주세요")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(sorted(table.items())), indent=0, ensure_ascii=False))
+    print(f"묶음 목록: {path} ({sum(v is None for v in table.values())}장은 null). null이나 예외를 고친 뒤 --group {path}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("path", type=Path, help="Folder with the images, in any layout")
     p.add_argument("--group", metavar="RULE", help="Try this --schedule-group and show the skins it finds")
     p.add_argument("--save-groups", type=Path, metavar="FILE",
-                   help="With --group: list the group of every image in this .json file, to correct by hand")
+                   help="With --group or --captions: list the group of every image in this .json file, to correct by hand")
+    p.add_argument("--captions", nargs="?", const="", metavar="REGEX",
+                   help="Read artist, character and outfit from the start of each caption, check them, and group by "
+                        "character and outfit. REGEX with those three named groups replaces the usual forms")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
     p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
     a = p.parse_args(argv)
@@ -176,8 +257,12 @@ def main(argv=None):
         p.error(f"폴더가 없습니다: {root}")
     try:
         grouping(a.group)
-    except (OSError, ValueError) as exc:
-        p.error(f"--group: {exc}")
+        if a.captions and set(re.compile(a.captions).groupindex) != {"artist", "character", "outfit"}:
+            raise ValueError("--captions needs the named groups artist, character and outfit")
+    except (OSError, ValueError, re.error) as exc:
+        p.error(str(exc))
+    if a.captions is not None and a.group:
+        p.error("--captions and --group are separate steps")
     runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
 
     files = walk(root)
@@ -214,6 +299,23 @@ def main(argv=None):
     print("\n## 자주 나오는 단어 (장수, 가운데 크기). *는 크기가 일정해서 그림 종류로 보이는 단어")
     print("  " + ", ".join(f"{w}{'*' * kind} {n}장 {m:.1f}" for w, n, m, kind in words(root, images)))
 
+    if a.captions is not None:
+        rule, missing = read_labels(images, extension, a.captions)
+        print(f"\n## 캡션의 작가, 캐릭터, 의상. 읽은 형식: {rule}")
+        if missing:
+            print(f"✗ 형식에 맞지 않는 캡션 {len(missing)}장:")
+            for i in missing[:10]:
+                path = i["path"].with_suffix(extension)
+                text = path.read_text(encoding="utf-8-sig", errors="replace")[:80] if path.is_file() else "(캡션 없음)"
+                print(f"  {i['path'].relative_to(root)}: {text!r}")
+        if len(missing) == len(images):
+            return 2
+        skins = report_labels(root, images)
+        if a.save_groups:
+            table = {str(i["path"]): " ".join(key) for key, g in skins.items() for i in g}
+            save_groups(p, a.save_groups, table | {str(i["path"]): None for i in missing})
+        return 2 if missing else 0
+
     if a.group is None:
         print("\n## 스킨 묶음 후보. 이름을 보고 고르세요. 점수는 '크기가 다른 그림이 2장 이상 모인 묶음'에 든 이미지 비율일 뿐입니다")
         rows = candidates(root, images)[:8]
@@ -231,12 +333,9 @@ def main(argv=None):
     counts = Counter(map(len, groups.values()))
     print(f"\n## 고른 묶음: {len(groups)}개. 장수별 묶음 수: " + ", ".join(f"{n}장 {c}개" for n, c in sorted(counts.items())[:20]))
     if a.save_groups:
-        if a.save_groups.suffix != ".json" or a.save_groups.exists():
-            p.error("--save-groups: 새 .json 파일 이름을 주세요")
         table = {str(i["path"]): title(key) if a.group.endswith(".json") or "/" in a.group else str(i["path"].parent.relative_to(root) / title(key[1]))
                  for key, g in groups.items() for i in g} | {str(i["path"]): None for i in lost}
-        a.save_groups.write_text(json.dumps(dict(sorted(table.items())), indent=0, ensure_ascii=False))
-        print(f"묶음 목록: {a.save_groups} ({len(lost)}장은 null). 예외를 고친 뒤 --group {a.save_groups}")
+        save_groups(p, a.save_groups, table)
     if lost:
         print(f"✗ 어느 묶음에도 들지 않는 이미지 {len(lost)}장. 규칙을 고치거나, --save-groups로 목록을 만들어 직접 지정하세요:")
         print("\n".join(f"  {i['path'].relative_to(root)}" for i in lost[:10]))

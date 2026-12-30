@@ -103,6 +103,56 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(self.run_survey("--group", "^standing"), 2)
         self.assertIn("어느 묶음에도 들지 않는 이미지 13장", self.out)
 
+    def caption(self, name, text):
+        self.root.mkdir(parents=True, exist_ok=True)
+        size = (80, 80) if "inter" in name else (30, 45)
+        Image.new("RGB", size).save(self.root / f"{name}.png")
+        if text is not None:
+            (self.root / f"{name}.txt").write_text(text, encoding="utf-8")
+
+    def test_captions_give_the_skins(self):
+        for joint in (", ", " "):
+            with self.subTest(joint):
+                self.root = self.root.parent / f"set{len(joint)}"
+                for who, artist, outfits in (("alice", "nin8", (1, 2)), ("bob", "nin9", (1, 12)), ("carol", "kim77", (1,))):
+                    for o in outfits:
+                        for k, kind in enumerate(("stand1", "stand2", "stand3", "inter")):
+                            self.caption(f"{who}{o}_{kind}", joint.join((artist, who, str(o), "standing, smile")))
+                listing = self.runs / f"{len(joint)}.json"
+                self.assertEqual(self.run_survey("--captions", "--save-groups", str(listing)), 0, self.out)
+                self.assertIn("작가 3명, 캐릭터 3명, 의상(캐릭터+번호) 5벌, 의상당 4~4장", self.out)
+                self.assertIn("여러 작가가 그린 캐릭터: 0명", self.out)
+                self.assertNotIn("⚠", self.out.split("## 캡션의")[1])
+                self.assertEqual(set(json.loads(listing.read_text()).values()), {"alice 1", "alice 2", "bob 1", "bob 12", "carol 1"})
+                self.assertEqual(self.run_survey("--group", str(listing), "--write"), 0)
+                self.assertIn("고른 묶음: 5개. 장수별 묶음 수: 4장 5개", self.out)
+                (self.runs / "custom.toml").unlink()
+
+    def test_caption_mistakes(self):
+        for k in range(8):
+            self.caption(f"alice_{k}", "nin8, alice, 3, smile")
+        self.caption("alice_a", "nin8, Alice, 03, smile")
+        self.caption("alice_b", "nin8, alicee, 3, smile")
+        self.caption("alice_c", "kim7, alice, 3, smile")
+        self.caption("alice_d", "nin8, alice, 4")
+        self.caption("alice_e", "nin8, bob, 1, smile")
+        self.caption("alice_f", "a girl, smile")
+        self.caption("alice_g", None)
+        listing = self.runs / "g.json"
+        self.assertEqual(self.run_survey("--captions", "--save-groups", str(listing)), 2)
+        for text in ("맞지 않는 캡션 2장", "alice_f.png: 'a girl, smile'", "alice_g.png: '(캡션 없음)'", "alice 10장 / Alice 1장", "3 10장 / 03 1장",
+                     "alice 11장 / alicee 1장", "alice 3: kim7, nin8", "여러 작가가 그린 캐릭터: 1명", "설명이 없음: 1건. alice_d.png",
+                     "alice_e.png → bob"):
+            self.assertIn(text, self.out)
+        table = json.loads(listing.read_text())
+        self.assertIsNone(table[str(self.root / "alice_f.png")])
+        self.assertEqual(table[str(self.root / "alice_a.png")], "alice 3")
+        before = {p.name: p.read_text() for p in self.root.glob("*.txt")}
+        self.assertEqual(self.run_survey("--captions", r"^(?P<artist>\w+), (?P<character>\w+), (?P<outfit>\w+)"), 2)
+        self.assertEqual(before, {p.name: p.read_text() for p in self.root.glob("*.txt")})
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            self.run_survey("--captions", "(.)")
+
     def test_irregular_names(self):
         """Mostly regular names. The exceptions are assigned by hand in a listing."""
         self.build(lambda w, s, k, n: f"{w}_{s}_{k}_{n}.png")
