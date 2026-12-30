@@ -26,7 +26,7 @@ import sys
 import unicodedata
 
 from pick import KIND, link
-from rs_moss.schedule import grouping, parse
+from rs_moss.schedule import NAMES, grouping, parse
 from survey import FRAME, area, probe, title, walk
 from tune import ROOT, SUFFIXES
 
@@ -75,7 +75,8 @@ def draw(scenes, count, share, large, top, rng):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("path", type=Path, help="Folder with the images of one data set")
-    p.add_argument("--group", required=True, metavar="RULE", help="The skins: the --schedule-group pattern or listing")
+    p.add_argument("--group", default=NAMES, metavar="RULE",
+                   help="The skins: a --schedule-group pattern or listing. Default: the file name up to the outfit number, across folders")
     p.add_argument("--count", type=int, metavar="N", help="Images of each skin. Without it, several numbers are compared")
     p.add_argument("--count-with", action="append", default=[], metavar="REGEX=N",
                    help="Take N images of each skin with a path that REGEX matches, below the data set folder. May be repeated, the first match counts")
@@ -120,7 +121,7 @@ def main(argv=None):
         print(f"✗ 스킨(--group)을 알 수 없는 이미지 {len(lost)}장:")
         print("\n".join(f"  {i['path'].relative_to(root)}" for i in lost[:10]))
         if a.group.endswith(".json"):
-            print("  목록을 다른 경로에서 만들었다면 이 폴더로 survey.py --captions --save-groups를 다시 하세요")
+            print("  목록을 다른 경로에서 만들었다면 이 폴더로 목록을 다시 만들거나 --group을 빼고 파일 이름으로 나누세요")
         return 2
     if target and any(target.is_relative_to(f) for f in {i["path"].parent.resolve() for i in images}):
         p.error("--link: give a new folder outside the images")
@@ -128,7 +129,7 @@ def main(argv=None):
         split = [title(name) for name, n in Counter(name for _, name in skins).items() if n > 1]
         if split:
             print(f"⚠ 여러 폴더에 나뉜 스킨 {len(split)}개는 폴더마다 따로 뽑습니다: {', '.join(split[:8])}. "
-                  "합치려면 survey.py --captions --save-groups로 만든 목록이나 '/'가 든 규칙을 쓰세요")
+                  "합치려면 '/'가 든 규칙을 쓰거나 --group을 빼세요")
     held = sorted(map(len, skins.values()))
     fixed, matched = {}, Counter()  # Skins with a number of their own.
     for key, group in skins.items():
@@ -168,7 +169,7 @@ def main(argv=None):
         everyone = [i for group in out.values() for i in group]
         print(f"{'▶' if n == a.count else ' '} {n} | {len(everyone)} | {len(short)} | {sum(short)} | {absent} | {tally(everyone)}")
     if a.count is None:
-        print(f"장수를 정하면: python sample.py {shlex.quote(str(root))} --group {shlex.quote(a.group)} "
+        print(f"장수를 정하면: python sample.py {shlex.quote(str(root))} " + f"--group {shlex.quote(a.group)} " * (a.group != NAMES)
               + "".join(f"--count-with {shlex.quote(x)} " for x in a.count_with) + "--count <장수>")
         return 0
 
@@ -200,7 +201,7 @@ def main(argv=None):
     print(f"스킨별 표: {runs / 'samples.tsv'}\n뽑은 목록: {runs / 'samples.json'}")
     if target:
         link(root, picked, target)
-        print(f"링크 폴더: {target}. 원본은 그대로입니다. 캐시가 이 폴더에 쌓입니다. 이 폴더로 survey.py의 --captions, --group, --write를 다시 하세요")
+        print(f"링크 폴더: {target}. 원본은 그대로입니다. 캐시가 이 폴더에 쌓입니다. 다음은 survey.py --names --save-groups입니다")
     return 0
 
 

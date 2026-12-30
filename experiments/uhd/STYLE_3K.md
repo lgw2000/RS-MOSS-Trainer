@@ -28,7 +28,8 @@ bash setup.sh && source .venv/bin/activate
 export MOSS_RUNS=/영구볼륨/style MOSS_MODELS=/영구볼륨/models
 python survey.py /이미지/폴더                                 # 구조와 스킨 묶음 후보 조사
 python survey.py /이미지/폴더 --group '<고른 규칙>' --write    # 묶음 확인, custom.toml 만들기
-python survey.py /이미지/폴더 --captions                      # 캡션의 작가, 캐릭터, 의상 번호 검사
+python survey.py /이미지/폴더 --names                         # 파일 이름만으로 스킨 구분 (캐릭터_01_컷신_0001)
+python survey.py /이미지/폴더 --captions                      # 캡션의 작가, 캐릭터, 의상 번호 검사 (선택)
 python survey.py /이미지/폴더 --frames                        # 비슷한 프레임이 얼마나 되는지
 python pick.py /이미지/폴더 --group '<고른 규칙>'              # 스킨마다 몇 장을 쓸지 비교
 python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white --check   # 서버와 데이터만 점검
@@ -49,7 +50,7 @@ python tune.py --schedule 2560:75%,3072:25% --rank 512 --background white       
 
 ### 스킨마다 몇 장을 쓸지 정하기
 
-스킨마다 정한 장수를 무작위로 뽑으려면 `python sample.py /이미지/폴더 --group <묶음 목록.json> --count <장수>`를 쓰세요. 한 스킨이 여러 폴더에 나뉘어 있으면 `/`가 없는 규칙은 폴더마다 따로 뽑으니, `survey.py --captions --save-groups`로 만든 목록이나 `'/([^/]+?_\d+)_[^/]*$'` 같은 규칙을 쓰세요. 그림을 비교하지 않아 빠릅니다. 3072² 몫은 2560²보다 큰 원본에서 먼저 뽑고, 나머지는 장면마다 고르게, 한 장면 안에서는 프레임을 띄워서 뽑습니다. `--count-with '상호작용=150'`을 더하면 그 말이 경로에 있는 이미지를 가진 스킨만 150장씩 뽑습니다. 아래는 그림 차이를 재서 고르는 방법입니다.
+스킨마다 정한 장수를 무작위로 뽑으려면 `python sample.py /이미지/폴더 --count <장수>`를 쓰세요. 스킨은 파일 이름의 의상 번호까지로 나누고(`캐릭터_01_컷신_0001`), 폴더가 달라도 이름이 같으면 한 스킨입니다. 이름 꼴이 다르면 `--group`으로 규칙이나 목록을 주세요. `/`가 없는 규칙은 폴더마다 따로 뽑습니다. 그림을 비교하지 않아 빠릅니다. 3072² 몫은 2560²보다 큰 원본에서 먼저 뽑고, 나머지는 장면마다 고르게, 한 장면 안에서는 프레임을 띄워서 뽑습니다. `--count-with '상호작용=150'`을 더하면 그 말이 경로에 있는 이미지를 가진 스킨만 150장씩 뽑습니다. 아래는 그림 차이를 재서 고르는 방법입니다.
 
 `pick.py`는 스킨마다 이미지를 뽑는 순서를 만들고, 상한을 바꿔 가며 무엇이 빠지는지 보여줍니다. 상한은 직접 고릅니다.
 

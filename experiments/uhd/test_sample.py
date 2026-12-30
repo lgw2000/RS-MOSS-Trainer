@@ -196,6 +196,36 @@ class SampleTests(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.run_it("--count-with", bad)
 
+    def test_file_names_alone_from_drawing_to_the_training_config(self):
+        for folder in ("out_3", "out_2"):
+            (self.root / folder).mkdir()
+        for skin in ("alice_01", "alice_02", "bob_01"):
+            self.add(f"out_3/{skin}_cutscene_a", (200, 200), 20)
+        self.add("out_2/alice_01_interaction", (400, 400), 20)  # The same skin in another folder.
+        top = self.root.parent
+        for folder in ("B", "C"):
+            (top / folder).mkdir()
+            for n in range(5):
+                Image.new("RGB", (150, 150)).save(top / folder / f"{398078 + n}.png")
+        listing, train = self.runs / "names.json", top / "train"
+        for path in top.rglob("*.txt"):
+            path.write_bytes(b"\xff\xfe not a caption")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(survey, "read_labels", side_effect=AssertionError):
+            self.assertEqual(sample.main([str(self.root), "--schedule", SCHEDULE, "--count", "8", "--link", str(train / "A")]), 0)
+            for folder in ("B", "C"):
+                (train / folder).symlink_to(top / folder)
+            code = survey.main([str(train), "--names", "--whole", "B", "--whole", "C", "--schedule", SCHEDULE,
+                                "--save-groups", str(listing), "--write"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("스킨 3개", out.getvalue())
+        self.assertEqual(Counter(json.loads(listing.read_text()).values()),
+                         {"alice_01": 8, "alice_02": 8, "bob_01": 8, "whole B": 5, "whole C": 5})
+        self.assertIn(f"--schedule-group {listing}", out.getvalue())
+        config = (self.runs / "custom.toml").read_text()
+        self.assertEqual(config.count("image_dir"), 4)
+        self.assertNotIn(str(self.root) + "/", config)  # Only the drawn images are trained.
+
     def test_pictures_sharing_a_caption_link(self):
         self.add("alice_01_cutscene", (300, 300), 2)
         Image.new("RGB", (300, 300)).save(self.root / "alice_01_cutscene_0000.jpg")

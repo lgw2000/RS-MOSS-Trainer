@@ -19,8 +19,10 @@ import math
 from pathlib import Path
 import random
 import re
+import unicodedata
 
 STEP = 16
+NAMES = r"/([^/]+?_\d+)_[^/]*$"  # alice_01_cutscene_0001.png belongs to alice_01, in whatever folder it is.
 
 
 def parse(text):
@@ -94,7 +96,8 @@ def grouping(rule):
         raise ValueError(f"{rule!r}: {exc}")
 
     def find(path):
-        path, whole = Path(path), "/" in rule
+        # macOS may write Korean names as separate letters.
+        path, whole = Path(unicodedata.normalize("NFC", str(path))), "/" in rule
         match = pattern.search(path.as_posix() if whole else path.stem)
         if match is None:
             return None

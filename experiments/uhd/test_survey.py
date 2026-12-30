@@ -162,7 +162,7 @@ class SurveyTests(unittest.TestCase):
         self.assertEqual(self.run_survey("--captions", "--whole", "C"), 0)
         self.assertEqual(self.run_survey("--group", str(listing)), 0)
         self.assertIn("고른 묶음: 2개", self.out)
-        for wrong in (("--whole", "C"), ("--captions", "--whole", "Z"), ("--captions", "--whole", "C", "--whole", "."),
+        for wrong in (("--whole", "C"), ("--names", "--group", "x"), ("--captions", "--whole", "Z"), ("--captions", "--whole", "C", "--whole", "."),
                       ("--captions", "--whole", ".")):
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 self.run_survey(*wrong)

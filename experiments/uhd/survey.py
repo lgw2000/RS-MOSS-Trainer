@@ -19,7 +19,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from rs_moss.schedule import grouping
+from rs_moss.schedule import NAMES, grouping
 from tune import ROOT, SUFFIXES, compare_orders, options as tune_options
 
 SKIP = {"__MACOSX", "@eaDir", "__pycache__"}
@@ -395,13 +395,15 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("path", type=Path, help="Folder with the images, in any layout")
     p.add_argument("--group", metavar="RULE", help="Try this --schedule-group and show the skins it finds")
+    p.add_argument("--names", action="store_true",
+                   help="Tell skins apart by file names alone, like alice_01_cutscene_0001. Short for --group with that rule")
     p.add_argument("--save-groups", type=Path, metavar="FILE",
                    help="With --group or --captions: list the group of every image in this .json file, to correct by hand")
     p.add_argument("--captions", nargs="?", const="", metavar="REGEX",
                    help="Read artist, character and outfit from the start of each caption, check them, and group by "
                         "artist, character and outfit. REGEX with those three named groups replaces the usual forms")
     p.add_argument("--whole", action="append", default=[], metavar="FOLDER",
-                   help="With --captions: a folder inside PATH whose captions have no outfit number. All of it is one group. "
+                   help="With --names, --group or --captions: a folder inside PATH without outfit numbers. All of it is one group. "
                         "May be repeated")
     p.add_argument("--frames", action="store_true", help="Measure how many numbered frames look almost the same. Opens every image")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
@@ -417,8 +419,11 @@ def main(argv=None):
             raise ValueError("--captions needs the named groups artist, character and outfit")
     except (OSError, ValueError, re.error) as exc:
         p.error(str(exc))
-    if a.whole and a.captions is None:
-        p.error("--whole goes with --captions")
+    if a.names and a.group:
+        p.error("--names and --group are both rules, give one")
+    a.group = NAMES if a.names else a.group
+    if a.whole and a.captions is None and not a.group:
+        p.error("--whole goes with --names, --group or --captions")
     if a.captions is not None and a.group:
         p.error("--captions and --group are separate steps")
     runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
@@ -463,18 +468,19 @@ def main(argv=None):
         report_frames(root, images, runs / "frames.png")
         return 0
 
+    everything, whole = images, {}
+    for folder in a.whole:
+        whole[folder] = [i for i in images if Path(os.path.normpath(root / folder)) in i["path"].parents]
+        if not whole[folder]:
+            p.error(f"--whole: no images in {root / folder}")
+    apart = {str(i["path"]): f"whole {folder}" for folder, items in whole.items() for i in items}
+    if len(apart) < sum(map(len, whole.values())):
+        p.error("--whole: folders overlap")
+    images = [i for i in images if str(i["path"]) not in apart]
+    if not images:
+        p.error("--whole: covers every image")
+
     if a.captions is not None:
-        whole = {}
-        for folder in a.whole:
-            whole[folder] = [i for i in images if Path(os.path.normpath(root / folder)) in i["path"].parents]
-            if not whole[folder]:
-                p.error(f"--whole: no images in {root / folder}")
-        apart = {str(i["path"]): f"whole {folder}" for folder, items in whole.items() for i in items}
-        if len(apart) < sum(map(len, whole.values())):
-            p.error("--whole: folders overlap")
-        images = [i for i in images if str(i["path"]) not in apart]
-        if not images:
-            p.error("--whole: covers every image. --captions is not needed then")
         rule, missing = read_labels(images, extension, a.captions)
         print(f"\n## 캡션의 작가, 캐릭터, 의상. 읽은 형식: {rule}")
         if missing:
@@ -513,12 +519,15 @@ def main(argv=None):
     print(f"\n## 고른 묶음: {len(groups)}개. 장수별 묶음 수: " + ", ".join(f"{n}장 {c}개" for n, c in sorted(counts.items())[:20]))
     if a.save_groups:
         table = {str(i["path"]): title(key) if a.group.endswith(".json") or "/" in a.group else str(i["path"].parent.relative_to(root) / title(key[1]))
-                 for key, g in groups.items() for i in g} | {str(i["path"]): None for i in lost}
+                 for key, g in groups.items() for i in g} | apart | {str(i["path"]): None for i in lost}
         save_groups(p, a.save_groups, table)
     if lost:
         print(f"✗ 어느 묶음에도 들지 않는 이미지 {len(lost)}장. 규칙을 고치거나, --save-groups로 목록을 만들어 직접 지정하세요:")
         print("\n".join(f"  {i['path'].relative_to(root)}" for i in lost[:10]))
         return 2
+    for folder, items in whole.items():
+        print(f"  {folder}: 통째로 한 묶음, {len(items)}장")
+        groups[f"whole {folder}"] = items
     runs.mkdir(parents=True, exist_ok=True)
     picture = runs / "survey.jpg"
     for number, key in enumerate(sheet(root, groups, picture), 1):
@@ -528,6 +537,12 @@ def main(argv=None):
     if alone:
         print(f"⚠ 1장뿐인 묶음 {alone}개. 이름이 조금 달라 떨어져 나온 것인지 확인하세요: "
               + ", ".join(title(k) for k, g in groups.items() if len(g) == 1)[:400])
+    if a.save_groups:
+        a.group = str(a.save_groups.resolve())
+    elif whole:
+        print("--whole을 학습에 쓰려면 --save-groups <새 파일>로 목록을 만드세요")
+        return 0
+    images = everything
     plan = tune_options(["--schedule", a.schedule, "--schedule-by", "size", "--schedule-group", a.group])
     print("\n## 3072²를 주는 방식 비교\n" + "\n".join(
         x.replace("▶", " ") for x in compare_orders(plan, [i | dict(repeats=1) for i in images])))
