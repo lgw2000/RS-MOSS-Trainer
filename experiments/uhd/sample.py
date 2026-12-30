@@ -1,6 +1,7 @@
 """Draw a fixed number of images of each skin at random: large originals for the highest resolution, variety for the rest.
 
   1. Every skin gets --count images. A skin with fewer gives all it has, and the report says how many are missing.
+     --count-with 'interaction=150' gives the skins that have such a picture another number.
   2. --schedule sets how many of them are for the highest resolution (2560:75%,3072:25% makes it a quarter). Those come
      from the originals that are larger than the next resolution: the more a scene gains from it, the more of them.
   3. The rest goes to the scenes (file names without their frame numbers) with the fewest images so far.
@@ -57,6 +58,8 @@ def main(argv=None):
     p.add_argument("path", type=Path, help="Folder with the images of one data set")
     p.add_argument("--group", required=True, metavar="RULE", help="The skins: the --schedule-group pattern or listing")
     p.add_argument("--count", type=int, metavar="N", help="Images of each skin. Without it, several numbers are compared")
+    p.add_argument("--count-with", action="append", default=[], metavar="REGEX=N",
+                   help="Take N images of each skin with a path that REGEX matches, below the data set folder. May be repeated, the first match counts")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="The training schedule")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--kind", default=KIND, metavar="REGEX", help="Finds the kind of picture in a file name, for the report only")
@@ -66,6 +69,9 @@ def main(argv=None):
     root = root.parent.resolve() / root.name  # A linked data set keeps the paths survey.py listed for its parent folder.
     try:
         find_skin, find_kind, sizes = grouping(a.group), re.compile(a.kind), sorted(parse(a.schedule))
+        special = [(re.compile(rule), int(n)) for rule, _, n in (x.rpartition("=") for x in a.count_with)]
+        if any(not rule.pattern or n < 1 for rule, n in special):
+            raise ValueError("--count-with takes REGEX=N with a number from 1")
     except (OSError, ValueError, re.error) as exc:
         p.error(str(exc))
     if not root.is_dir():
@@ -105,6 +111,13 @@ def main(argv=None):
             print(f"⚠ 여러 폴더에 나뉜 스킨 {len(split)}개는 폴더마다 따로 뽑습니다: {', '.join(split[:8])}. "
                   "합치려면 survey.py --captions --save-groups로 만든 목록이나 '/'가 든 규칙을 쓰세요")
     held = sorted(map(len, skins.values()))
+    fixed, matched = {}, Counter()  # Skins with a number of their own.
+    for key, group in skins.items():
+        for rule, n in special:
+            if any(rule.search(i["path"].relative_to(root).as_posix()) for i in group):
+                fixed[key] = n
+                matched[rule.pattern] += 1
+                break
     print(f"스킨 {len(skins)}개, 스킨당 {held[0]}~{held[-1]}장 (가운데 {held[len(held) // 2]})")
 
     parts, names_of = {}, {}
@@ -113,6 +126,8 @@ def main(argv=None):
         for i in sorted(group, key=lambda i: (i["scene"], i["frame"], str(i["path"]))):
             scenes[i["scene"], area(i) > large].append(i)
         parts[key], names_of[key] = list(scenes.values()), {i["scene"] for i in group}
+    for rule, n in special:
+        print(f"{'  ' if matched[rule.pattern] else '⚠ '}{rule.pattern!r}가 있는 스킨 {matched[rule.pattern]}개는 {n}장씩")
     lengths = Counter(i["scene"] for i in images)
     some = sorted(map(len, names_of.values()))
     print(f"장면 {len(lengths)}개, 스킨당 {some[0]}~{some[-1]}개 (가운데 {some[len(some) // 2]}). 예: "
@@ -121,19 +136,21 @@ def main(argv=None):
         print("⚠ 이미지 대부분이 1장짜리 장면입니다. 파일 이름 끝이 프레임 번호가 아니면 장면을 나눌 수 없어 그냥 무작위로 뽑는 것과 같습니다")
 
     def sampled(count):
-        return {key: draw(p, count, share, large, top, random.Random(f"{a.seed} {title(key)}")) for key, p in parts.items()}
+        return {key: draw(p, fixed.get(key, count), share, large, top, random.Random(f"{a.seed} {title(key)}")) for key, p in parts.items()}
 
     def tally(some):
         return ", ".join(f"{k} {n}" for k, n in sorted(Counter(i["kind"] for i in some).items())[:8])
 
     print("\n## 스킨당 장수별 결과\n  스킨당 | 뽑는 장수(이 폴더의 1에포크 스텝) | 장수가 모자란 스킨 | 모자란 장수 | 빠진 장면이 있는 스킨 | 종류별 장수")
     for n in sorted({*COUNTS, *([a.count] if a.count else [])}):
-        short, out = [n - h for h in held if h < n], sampled(n)
+        short = [fixed.get(key, n) - len(group) for key, group in skins.items() if len(group) < fixed.get(key, n)]
+        out = sampled(n)
         absent = sum(len({i["scene"] for i in out[key]}) < len(names_of[key]) for key in skins)
         everyone = [i for group in out.values() for i in group]
         print(f"{'▶' if n == a.count else ' '} {n} | {len(everyone)} | {len(short)} | {sum(short)} | {absent} | {tally(everyone)}")
     if a.count is None:
-        print(f"장수를 정하면: python sample.py {shlex.quote(str(root))} --group {shlex.quote(a.group)} --count <장수>")
+        print(f"장수를 정하면: python sample.py {shlex.quote(str(root))} --group {shlex.quote(a.group)} "
+              + "".join(f"--count-with {shlex.quote(x)} " for x in a.count_with) + "--count <장수>")
         return 0
 
     drawn = sampled(a.count)
@@ -143,7 +160,7 @@ def main(argv=None):
         big, had, kinds = sum(area(i) > large for i in some), Counter(i["kind"] for i in group), Counter(i["kind"] for i in some)
         few += [title(key)] * (big < need)
         gone += [title(key)] * (len({i["scene"] for i in some}) < len(names_of[key]))
-        lines.append("\t".join([title(key), str(len(group)), str(len(some)), str(a.count - len(some)), f"{min(big, need)}/{need}",
+        lines.append("\t".join([title(key), str(len(group)), str(len(some)), str(fixed.get(key, a.count) - len(some)), f"{min(big, need)}/{need}",
                                 f"{len({i['scene'] for i in some})}/{len(names_of[key])}",
                                 ", ".join(f"{k} {kinds[k]}/{n}" for k, n in sorted(had.items()))]))
     picked = [i for some in drawn.values() for i in some]

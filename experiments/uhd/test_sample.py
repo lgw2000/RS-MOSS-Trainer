@@ -134,6 +134,29 @@ class SampleTests(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_it("--count", "4", "--link", str(self.root.resolve() / "o2" / "new"))
 
+    def test_skins_with_a_kind_get_their_own_number(self):
+        (self.root / "extra").mkdir()
+        for skin in ("alice_01", "bob_02", "carol_03"):
+            self.add(f"{skin}_standing", (100, 200), 3)
+            self.add(f"{skin}_cutscene", (100, 200), 40)
+        self.add("bob_02_interaction", (400, 400), 40)
+        self.add("dan_04_standing", (100, 200), 2)  # No cutscene.
+        self.assertEqual(self.run_it("--count", "10", "--count-with", "interaction=30"), 0)
+        self.assertEqual([len(self.drawn(s)) for s in ("alice", "bob", "carol", "dan")], [10, 30, 10, 2])
+        self.assertIn("'interaction'가 있는 스킨 1개는 30장씩", self.out)
+        self.assertIn("▶ 10 | 52 | 1 | 8 | 0 |", self.out)
+        table = (self.runs / "samples.tsv").read_text()
+        self.assertIn("bob_02\t83\t30\t0\t8/8", table)
+        self.assertIn("dan_04\t2\t2\t8\t", table)
+        self.assertEqual(self.run_it("--count", "10", "--count-with", "interaction=100"), 0)
+        self.assertIn("bob_02\t83\t83\t17\t", (self.runs / "samples.tsv").read_text())
+        self.assertEqual(self.run_it("--count-with", "nothing=30"), 0)
+        self.assertIn("⚠ 'nothing'가 있는 스킨 0개", self.out)
+        self.assertIn("--count-with nothing=30 --count <장수>", self.out)
+        for bad in ("interaction", "interaction=0", "=5", "(=5"):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.run_it("--count-with", bad)
+
     def test_pictures_sharing_a_caption_link(self):
         self.add("alice_01_cutscene", (300, 300), 2)
         Image.new("RGB", (300, 300)).save(self.root / "alice_01_cutscene_0000.jpg")
