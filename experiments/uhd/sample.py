@@ -1,14 +1,14 @@
-"""Draw a fixed number of images of each skin at random, larger originals for the highest resolution.
+"""Draw a fixed number of images of each skin at random: large originals for the highest resolution, variety for the rest.
 
   1. Every skin gets --count images. A skin with fewer gives all it has, and the report says how many are missing.
-  2. --schedule sets how many of them are for the highest resolution (2560:75%,3072:25% makes it a quarter).
-  3. Those are drawn first, from the originals that are larger than the next resolution: the larger, the likelier,
-     up to the highest resolution.
-     The rest is drawn from all that is left, where such large originals are less likely the larger they are.
+  2. --schedule sets how many of them are for the highest resolution (2560:75%,3072:25% makes it a quarter). Those come
+     from the originals that are larger than the next resolution: the more a scene gains from it, the more of them.
+  3. The rest goes to the scenes (file names without their frame numbers) with the fewest images so far.
+  4. A scene that gives k images is cut into k equal stretches of frames, and each gives one at random.
 train.py --schedule-by size then trains the largest of the drawn images of each skin at the highest resolution.
 
-Pictures are not compared, and captions are never read. The same --seed draws the same images, and a higher --count
-mostly adds to them. Only reads the images. --link makes a new folder of links to the drawn ones.
+Pictures are not compared, and captions are never read. The same --seed draws the same images.
+Only reads the images. --link makes a new folder of links to the drawn ones.
 """
 
 import argparse
@@ -25,22 +25,31 @@ import sys
 
 from pick import KIND, link
 from rs_moss.schedule import grouping, parse
-from survey import area, probe, title, walk
+from survey import FRAME, area, probe, title, walk
 from tune import ROOT, SUFFIXES
 
-COUNTS = (25, 50, 75, 100, 150, 200, 300)
+COUNTS = (25, 40, 50, 60, 75, 100, 150, 200)
 
 
-def draw(images, count, share, large, top):
-    """count of one skin's images. i["luck"] holds a fixed random number for each of the two draws."""
-    def first(some, weight, n, turn):  # Weighted drawing without putting back (Efraimidis and Spirakis).
-        return sorted(some, key=lambda i: (math.log(i["luck"][turn]) / weight(i), str(i["path"])), reverse=True)[:n]
+def draw(scenes, count, share, large, top, rng):
+    """count images of one skin. Every scene is a list in frame order, either all above large or all not."""
+    count = min(count, sum(map(len, scenes)))
+    had = [0] * len(scenes)
+    # What a scene gains from the highest resolution. More pixels than that shows are no use.
+    gain = [min(area(s[0]), top) - large for s in scenes]
 
-    count = min(count, len(images))
-    # More pixels than the highest resolution shows do not make an image more useful.
-    high = first([i for i in images if area(i) > large], lambda i: min(area(i), top), math.ceil(count * share), 0)
-    taken = {id(i) for i in high}
-    return high + first([i for i in images if id(i) not in taken], lambda i: min(1, large / area(i)), count - len(high), 1)
+    def turn(cost, allowed):
+        left = [n for n, s in enumerate(scenes) if had[n] < len(s) and allowed(n)]
+        if left:
+            had[min(left, key=lambda n: (cost(n), rng.random()))] += 1
+        return bool(left)
+
+    for _ in range(math.ceil(count * share)):
+        if not turn(lambda n: (had[n] + rng.random()) / gain[n], lambda n: gain[n] > 0):
+            break
+    while sum(had) < count:
+        turn(lambda n: had[n], lambda n: True)
+    return [rng.choice(s[j * len(s) // k:(j + 1) * len(s) // k]) for s, k in zip(scenes, had) for j in range(k)]
 
 
 def main(argv=None):
@@ -76,8 +85,9 @@ def main(argv=None):
     for i in images:
         kind = find_kind.search(i["path"].stem)
         i["kind"] = kind and (kind[1] if kind.groups() else kind[0]) or "?"
-        rng = random.Random(f"{a.seed} {i['path'].relative_to(root)}")
-        i["luck"] = 1 - rng.random(), 1 - rng.random()  # Never 0.
+        frame = FRAME.match(i["path"].stem)
+        i["scene"] = str(i["path"].parent), frame[1] if frame else i["path"].stem
+        i["frame"] = int(frame[2]) if frame else 0
         skins[find_skin(i["path"])].append(i)
     print(f"# {root}\n이미지 {len(images)}장" + f", 열 수 없는 파일 {len(found) - len(images)}개" * (len(found) > len(images)))
     lost = skins.pop(None, [])
@@ -97,22 +107,44 @@ def main(argv=None):
     held = sorted(map(len, skins.values()))
     print(f"스킨 {len(skins)}개, 스킨당 {held[0]}~{held[-1]}장 (가운데 {held[len(held) // 2]})")
 
-    print("\n## 스킨당 장수별 결과\n  스킨당 | 뽑는 장수(이 폴더의 1에포크 스텝) | 장수가 모자란 스킨 | 모자란 장수")
+    parts, names_of = {}, {}
+    for key, group in skins.items():
+        scenes = defaultdict(list)
+        for i in sorted(group, key=lambda i: (i["scene"], i["frame"], str(i["path"]))):
+            scenes[i["scene"], area(i) > large].append(i)
+        parts[key], names_of[key] = list(scenes.values()), {i["scene"] for i in group}
+    lengths = Counter(i["scene"] for i in images)
+    some = sorted(map(len, names_of.values()))
+    print(f"장면 {len(lengths)}개, 스킨당 {some[0]}~{some[-1]}개 (가운데 {some[len(some) // 2]}). 예: "
+          + ", ".join(f"{name} {n}장" for (_, name), n in lengths.most_common(3)))
+    if sum(n == 1 for n in lengths.values()) > len(images) / 2:
+        print("⚠ 이미지 대부분이 1장짜리 장면입니다. 파일 이름 끝이 프레임 번호가 아니면 장면을 나눌 수 없어 그냥 무작위로 뽑는 것과 같습니다")
+
+    def sampled(count):
+        return {key: draw(p, count, share, large, top, random.Random(f"{a.seed} {title(key)}")) for key, p in parts.items()}
+
+    def tally(some):
+        return ", ".join(f"{k} {n}" for k, n in sorted(Counter(i["kind"] for i in some).items())[:8])
+
+    print("\n## 스킨당 장수별 결과\n  스킨당 | 뽑는 장수(이 폴더의 1에포크 스텝) | 장수가 모자란 스킨 | 모자란 장수 | 빠진 장면이 있는 스킨 | 종류별 장수")
     for n in sorted({*COUNTS, *([a.count] if a.count else [])}):
-        short = [n - h for h in held if h < n]
-        print(f"{'▶' if n == a.count else ' '} {n} | {sum(min(n, h) for h in held)} | {len(short)} | {sum(short)}")
+        short, out = [n - h for h in held if h < n], sampled(n)
+        absent = sum(len({i["scene"] for i in out[key]}) < len(names_of[key]) for key in skins)
+        everyone = [i for group in out.values() for i in group]
+        print(f"{'▶' if n == a.count else ' '} {n} | {len(everyone)} | {len(short)} | {sum(short)} | {absent} | {tally(everyone)}")
     if a.count is None:
         print(f"장수를 정하면: python sample.py {shlex.quote(str(root))} --group {shlex.quote(a.group)} --count <장수>")
         return 0
 
-    drawn = {key: draw(group, a.count, share, large, top) for key, group in skins.items()}
-    lines, few, gone = ["스킨\t전체\t뽑음\t모자람\t최고 해상도용 큰 그림\t종류별 뽑음/전체"], [], []
+    drawn = sampled(a.count)
+    lines, few, gone = ["스킨\t전체\t뽑음\t모자람\t최고 해상도용 큰 그림\t장면\t종류별 뽑음/전체"], [], []
     for key, group in skins.items():
         some, need = drawn[key], math.ceil(len(drawn[key]) * share)
         big, had, kinds = sum(area(i) > large for i in some), Counter(i["kind"] for i in group), Counter(i["kind"] for i in some)
         few += [title(key)] * (big < need)
-        gone += [title(key)] * (len(kinds) < len(had))
+        gone += [title(key)] * (len({i["scene"] for i in some}) < len(names_of[key]))
         lines.append("\t".join([title(key), str(len(group)), str(len(some)), str(a.count - len(some)), f"{min(big, need)}/{need}",
+                                f"{len({i['scene'] for i in some})}/{len(names_of[key])}",
                                 ", ".join(f"{k} {kinds[k]}/{n}" for k, n in sorted(had.items()))]))
     picked = [i for some in drawn.values() for i in some]
     runs.mkdir(parents=True, exist_ok=True)
@@ -126,7 +158,7 @@ def main(argv=None):
         return ", ".join(some[:8]) + " …" * (len(some) > 8)
 
     if gone:
-        print(f"⚠ 어떤 종류가 한 장도 안 뽑힌 스킨 {len(gone)}개: {names(gone)}")
+        print(f"⚠ 한 장도 안 뽑힌 장면이 있는 스킨 {len(gone)}개: {names(gone)}")
     if few:
         print(f"⚠ {sizes[-2][0]}²보다 큰 그림이 모자란 스킨 {len(few)}개. 모자란 만큼은 {sizes[-1][0]}² 차례에도 {sizes[-2][0]}²와 똑같이 학습됩니다: {names(few)}")
     print(f"스킨별 표: {runs / 'samples.tsv'}\n뽑은 목록: {runs / 'samples.json'}")

@@ -47,9 +47,9 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(self.run_it("--count", "20"), 0)
         self.assertEqual((len(self.drawn("alice")), len(self.drawn("bob"))), (20, 7))
         table = (self.runs / "samples.tsv").read_text().splitlines()
-        self.assertTrue(table[1].startswith("A / alice_01\t60\t20\t0\t5/5"), table)
-        self.assertTrue(table[2].startswith("A / bob_02\t7\t7\t13\t0/2"), table)
-        self.assertIn("▶ 20 | 27 | 1 | 13", self.out)
+        self.assertTrue(table[1].startswith("A / alice_01\t60\t20\t0\t5/5\t1/1\t"), table)
+        self.assertTrue(table[2].startswith("A / bob_02\t7\t7\t13\t0/2\t1/1\t"), table)
+        self.assertIn("▶ 20 | 27 | 1 | 13 | 0 | cutscene 20, standing 7", self.out)
         self.assertIn("모자란 스킨 1개", self.out)
 
     def test_the_highest_resolution_gets_the_large_originals(self):
@@ -70,29 +70,29 @@ class SampleTests(unittest.TestCase):
                 self.assertEqual(len(top), count // 4)
                 self.assertFalse([p for p in top if "standing" in p])
 
-    def test_larger_is_likelier_high_and_less_likely_low(self):
-        images = [dict(path=Path(f"{n}"), size=(s, s)) for n, s in enumerate([200] * 40 + [300] * 40 + [500] * 40)]
-        high, low = Counter(), Counter()
-        for seed in range(400):
-            rng = sample.random.Random(seed)
-            for i in images:
-                i["luck"] = 1 - rng.random(), 1 - rng.random()
-            out = sample.draw(images, 24, .25, 256 ** 2, 512 ** 2)
-            high.update(i["size"][0] for i in out[:6])
-            low.update(i["size"][0] for i in out[6:])
-        self.assertEqual(high[200], 0)
-        self.assertAlmostEqual(high[500] / high[300], 25 / 9, delta=.4)
-        self.assertGreater(low[200], low[300])
-        self.assertGreater(low[300], low[500])
-        # Losing the first draw must not count against an image in the second one.
-        few = [i for i in images if i["size"][0] == 500][:6] + images[:40]
-        seen = 0
-        for seed in range(2000):
-            rng = sample.random.Random(seed)
-            for i in few:
-                i["luck"] = 1 - rng.random(), 1 - rng.random()
-            seen += sum(i["size"][0] == 500 for i in sample.draw(few, 4, .25, 256 ** 2, 512 ** 2)[1:])
-        self.assertAlmostEqual(seen / 2000, 3 * 5 * .262 / (5 * .262 + 40), delta=.03)
+    def scenes(self, *kinds):
+        return [[dict(path=Path(f"{n}_{k}"), size=(side, side), scene=n, frame=k) for k in range(frames)]
+                for n, (side, frames) in enumerate(kinds)]
+
+    def test_scenes_get_even_shares_and_frames_are_spread_out(self):
+        scenes = self.scenes((200, 3), (200, 200), (200, 60), (500, 40))
+        for seed in range(50):
+            out = sample.draw(scenes, 48, .25, 256 ** 2, 512 ** 2, sample.random.Random(seed))
+            self.assertEqual(len({i["path"] for i in out}), 48)
+            self.assertEqual(Counter(i["scene"] for i in out), {0: 3, 1: 15, 2: 15, 3: 15})
+            frames = [i["frame"] for i in out if i["scene"] == 1]
+            self.assertTrue(all(j * 200 // 15 <= f < (j + 1) * 200 // 15 for j, f in enumerate(frames)), frames)
+        everything = sample.draw(scenes, 999, .25, 256 ** 2, 512 ** 2, sample.random.Random(0))
+        self.assertEqual(len({i["path"] for i in everything}), 303)
+
+    def test_the_larger_the_likelier_for_the_highest_resolution(self):
+        scenes, seen = self.scenes((200, 50), (300, 50), (500, 50), (900, 50)), Counter()
+        for seed in range(300):  # Everything is for the highest resolution here.
+            seen.update(i["scene"] for i in sample.draw(scenes, 12, 1, 256 ** 2, 512 ** 2, sample.random.Random(seed)))
+        self.assertEqual(seen[0], 0)
+        self.assertGreater(seen[2], 3 * seen[1])
+        self.assertGreater(seen[1], 0)
+        self.assertAlmostEqual(seen[3] / seen[2], 1, delta=.2)  # Past the highest resolution size is no use.
 
     def test_seed_repeats_and_changes_the_draw(self):
         self.add("alice_01_cutscene", (300, 300), 60)
@@ -140,16 +140,14 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(self.run_it("--count", "3", "--link", str(self.root.parent / "train")), 0)
         self.assertEqual(len(list((self.root.parent / "train").iterdir())), 5)
 
-    def test_a_kind_nobody_drew_is_named_and_unknown_skins_stop(self):
-        self.add("alice_01_cutscene", (300, 300), 90)
-        self.add("alice_01_standing", (100, 200), 1)
-        lost = 0
-        for seed in range(5):
-            self.assertEqual(self.run_it("--count", "4", "--seed", str(seed)), 0)
-            missing = not any("standing" in p.stem for p in self.drawn())
-            self.assertEqual("한 장도 안 뽑힌 스킨 1개" in self.out, missing)
-            lost += missing
-        self.assertGreater(lost, 0)
+    def test_a_missing_scene_is_named_and_unknown_skins_stop(self):
+        for scene in ("cutscene_a", "cutscene_b", "cutscene_c", "cutscene_d", "standing"):
+            self.add(f"alice_01_{scene}", (100, 200), 1 if scene == "standing" else 20)
+        self.assertEqual(self.run_it("--count", "5"), 0)
+        self.assertIn("▶ 5 | 5 | 0 | 0 | 0 | cutscene 4, standing 1", self.out)
+        self.assertNotIn("안 뽑힌", self.out)
+        self.assertEqual(self.run_it("--count", "3"), 0)
+        self.assertIn("한 장도 안 뽑힌 장면이 있는 스킨 1개", self.out)
         self.add("poster", (100, 100), 1)
         self.assertEqual(self.run_it(), 2)
         self.assertIn("poster_0000.png", self.out)
