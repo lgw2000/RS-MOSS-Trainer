@@ -126,7 +126,7 @@ class SurveyTests(unittest.TestCase):
                 self.assertIn("여러 작가가 그린 캐릭터: 0명", self.out)
                 self.assertIn("1: alice, bob, carol", self.out)
                 self.assertEqual(self.out.split("## 캡션의")[1].count("⚠"), 1)
-                self.assertEqual(set(json.loads(listing.read_text()).values()), {"alice 1", "alice 2", "bob 1", "bob 12", "carol 1"})
+                self.assertEqual(set(json.loads(listing.read_text()).values()), {"nin8 alice 1", "nin8 alice 2", "nin9 bob 1", "nin9 bob 12", "kim77 carol 1"})
                 self.assertEqual(self.run_survey("--group", str(listing), "--write"), 0)
                 self.assertIn("고른 묶음: 5개. 장수별 묶음 수: 4장 5개", self.out)
                 (self.runs / "custom.toml").unlink()
@@ -184,7 +184,8 @@ class SurveyTests(unittest.TestCase):
             self.assertIn(text, self.out)
         table = json.loads(listing.read_text())
         self.assertIsNone(table[str(self.root / "alice_f.png")])
-        self.assertEqual(table[str(self.root / "alice_a.png")], "alice 3")
+        self.assertEqual(table[str(self.root / "alice_a.png")], "nin8 alice 3")
+        self.assertEqual(table[str(self.root / "alice_c.png")], "kim7 alice 3")
         before = {p.name: p.read_text() for p in self.root.glob("*.txt")}
         self.assertEqual(self.run_survey("--captions", r"^(?P<artist>\w+), (?P<character>\w+), (?P<outfit>\w+)"), 2)
         self.assertEqual(before, {p.name: p.read_text() for p in self.root.glob("*.txt")})

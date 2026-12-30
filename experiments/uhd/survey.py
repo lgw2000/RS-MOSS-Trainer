@@ -341,7 +341,7 @@ def main(argv=None):
                    help="With --group or --captions: list the group of every image in this .json file, to correct by hand")
     p.add_argument("--captions", nargs="?", const="", metavar="REGEX",
                    help="Read artist, character and outfit from the start of each caption, check them, and group by "
-                        "character and outfit. REGEX with those three named groups replaces the usual forms")
+                        "artist, character and outfit. REGEX with those three named groups replaces the usual forms")
     p.add_argument("--frames", action="store_true", help="Measure how many numbered frames look almost the same. Opens every image")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
     p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
@@ -412,7 +412,9 @@ def main(argv=None):
             return 2
         skins = report_labels(root, images)
         if a.save_groups:
-            table = {str(i["path"]): " ".join(key) for key, g in skins.items() for i in g}
+            # The artist is part of the group: fan art must not compete with the originals for the high resolution.
+            table = {str(i["path"]): " ".join(plain(i["label"][k]) for k in ("artist", "character", "outfit"))
+                     for g in skins.values() for i in g}
             save_groups(p, a.save_groups, table | {str(i["path"]): None for i in missing})
         return 2 if missing else 0
 
