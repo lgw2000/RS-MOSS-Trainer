@@ -113,8 +113,8 @@ def row(cap, skins, share, large):
 def link(root, picked, folder):
     for i in picked:
         for source in (i["path"], *(i["path"].with_suffix(e) for e in CAPTIONS)):
-            if source.is_file():
-                target = folder / source.relative_to(root)
+            target = folder / source.relative_to(root)
+            if source.is_file() and not target.is_symlink():  # x.png and x.jpg share x.txt.
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.symlink_to(source)
 
@@ -132,7 +132,8 @@ def main(argv=None):
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="The training schedule")
     p.add_argument("--link", type=Path, metavar="FOLDER", help="With --cap: make this new folder with links to the chosen images and captions")
     a = p.parse_args(argv)
-    root = a.path.expanduser().resolve()
+    root = Path(os.path.abspath(a.path.expanduser()))
+    root = root.parent.resolve() / root.name  # A linked data set keeps the paths survey.py listed for its parent folder.
     try:
         find_skin, find_kind = grouping(a.group), re.compile(a.kind)
         sizes = sorted(parse(a.schedule))
@@ -143,7 +144,7 @@ def main(argv=None):
     if a.cap is not None and a.cap < 1 or a.link and a.cap is None:
         p.error("--cap takes a number from 1, and --link needs it")
     target = a.link and a.link.expanduser().resolve()
-    if target and (target.is_file() or target.is_dir() and any(target.iterdir()) or root in (target, *target.parents)):
+    if target and (target.is_file() or target.is_dir() and any(target.iterdir()) or root.resolve() in (target, *target.parents)):
         p.error("--link: give a new folder outside the images")
     runs = Path(os.environ.get("MOSS_RUNS", ROOT / "runs")).resolve()
     # The highest resolution only shows more of an original that is larger than the next one.
