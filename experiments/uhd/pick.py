@@ -23,33 +23,17 @@ import re
 import shlex
 from statistics import median
 import sys
+import time
 
 import numpy as np
 
 from rs_moss.schedule import grouping, parse
-from survey import CAPTIONS, FRAME, LEVELS, area, probe, sheet, thumb, title, walk
+from survey import CAPTIONS, FRAME, LEVELS, area, novelty, probe, sheet, thumb, title, walk
 from tune import ROOT, SUFFIXES
 
 KIND = r"^.+?_\d+_([^_\d]+)"  # alice_01_cutscene_0001: the word after the outfit number.
 STEPS = (1.0, *reversed(LEVELS))  # A scene's first image, then large to small differences.
-NAMES = ("장면마다 1장", "큰 변화", "작은 움직임", "미세한 차이", "거의 같은 프레임")
-
-
-def novelty(pictures):
-    """How much each picture differs from those taken before it. The most different one is taken each time.
-
-    The first picture gets 1. Taking stops when nothing differs enough, and the rest keep their
-    difference from the nearest taken picture.
-    """
-    stack = np.stack(pictures)
-    near, score, taken, k = np.ones(len(stack)), np.zeros(len(stack)), np.zeros(len(stack), bool), 0
-    while True:
-        score[k], taken[k] = near[k], True
-        gap = np.abs(stack - stack[k]).reshape(len(stack), 12, 8, 12, 8, 3).mean(axis=(2, 4, 5)).max(axis=(1, 2)) / 255
-        near = np.where(taken, -1, np.minimum(near, gap))
-        k = int(near.argmax())
-        if near[k] < LEVELS[0]:
-            return np.where(taken, score, near)
+NAMES = ("장면마다 1장", "큰 변화", "표정 같은 작은 변화", "옅은 변화", "거의 같은 프레임")
 
 
 def measure(scenes, path):
@@ -58,13 +42,18 @@ def measure(scenes, path):
     todo = [s for s in scenes if any(saved.get(str(i["path"]), [])[:2] != [i["bytes"], len(s)] for i in s)]
     print(f"장면 {len(scenes)}개 중 {len(todo)}개의 그림 {sum(map(len, todo))}장을 읽습니다", flush=True)
     with ThreadPoolExecutor(8) as pool:
-        for scene in todo:
-            scores = novelty(list(pool.map(thumb, scene))) if len(scene) > 1 else [1.0]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        start = wrote = time.monotonic()
+        for number, scene in enumerate(todo, 1):
+            scores = novelty(np.stack(list(pool.map(thumb, scene))), pool) if len(scene) > 1 else [1.0]
             for i, score in zip(scene, scores):
                 saved[str(i["path"])] = [i["bytes"], len(scene), round(float(score), 4)]
-    if todo:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(saved, ensure_ascii=False))
+            if number == len(todo) or time.monotonic() - wrote > 60:  # Goes on from here if it is stopped.
+                partial = path.with_suffix(".tmp")
+                partial.write_text(json.dumps(saved, ensure_ascii=False))
+                partial.replace(path)
+                wrote = time.monotonic()
+                print(f"  장면 {number}/{len(todo)}, {(wrote - start) / 60:.0f}분", flush=True)
     for scene in scenes:
         for i in scene:
             i["new"] = saved[str(i["path"])][2]
@@ -138,7 +127,8 @@ def main(argv=None):
                    help="Finds the kind of picture (standing, cutscene, ...) in a file name. Default: the word after the outfit number")
     p.add_argument("--cap", type=int, metavar="N", help="Take at most N images of each skin and list them")
     p.add_argument("--level", type=float, default=LEVELS[0], metavar="SHARE",
-                   help="Leave out frames that differ less than this from a taken one (default 0.03). 0 takes them last")
+                   help="Leave out frames that differ less than this from a taken one. 0.012 (default) only drops swaying and "
+                        "compression, 0.04 also faint changes such as a blush, 0.15 also expressions. 0 drops none")
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="The training schedule")
     p.add_argument("--link", type=Path, metavar="FOLDER", help="With --cap: make this new folder with links to the chosen images and captions")
     a = p.parse_args(argv)
@@ -177,7 +167,7 @@ def main(argv=None):
         print(f"✗ 스킨(--group)이나 종류(--kind)를 알 수 없는 이미지 {len(lost)}장:")
         print("\n".join(f"  {i['path'].relative_to(root)}: 스킨 {i['skin'] and title(i['skin'])}, 종류 {i['kind']}" for i in lost[:10]))
         return 2
-    measure([[i for *_, i in sorted(s, key=lambda x: x[:2])] for s in scenes.values()], runs / "novelty.json")
+    measure([[i for *_, i in sorted(s, key=lambda x: x[:2])] for s in scenes.values()], runs / "differences.json")
 
     skins = defaultdict(lambda: dict(images=[]))
     for i in images:
@@ -198,7 +188,7 @@ def main(argv=None):
     usable = sorted(len(s["order"]) for s in skins.values())
     totals = sorted(len(s["images"]) for s in skins.values())
     print(f"  스킨 {len(skins)}개. 스킨당 전체 {totals[0]}~{totals[-1]}장 (가운데 {median(totals):g}), "
-          f"기준 {a.level:.0%} 이상 다른 것만 {usable[0]}~{usable[-1]}장 (가운데 {median(usable):g})")
+          f"기준 {a.level:.1%} 이상 다른 것만 {usable[0]}~{usable[-1]}장 (가운데 {median(usable):g})")
 
     def at(q, values):
         return values[min(len(values) - 1, len(values) * q // 100)]
@@ -234,7 +224,7 @@ def main(argv=None):
     picked = [i for f in result["found"] for i in f["picked"]]
     (runs / "picks.json").write_text(json.dumps(sorted(str(i["path"]) for i in picked), indent=0, ensure_ascii=False))
     usable = sum(usable)
-    print(f"\n## 상한 {a.cap}: {len(images)}장 중 {len(picked)}장. 빠진 이유: 거의 같은 프레임(차이 {a.level:.0%} 미만) {len(images) - usable}장, "
+    print(f"\n## 상한 {a.cap}: {len(images)}장 중 {len(picked)}장. 빠진 이유: 거의 같은 프레임(차이 {a.level:.1%} 미만) {len(images) - usable}장, "
           f"상한을 넘음 {usable - len(picked)}장. 캡션과 태그는 보지 않습니다")
     by_size = sorted(range(len(skins)), key=lambda n: len(list(skins.values())[n]["images"]))
     for n in sorted({by_size[0], by_size[len(by_size) // 2], by_size[-1]}):

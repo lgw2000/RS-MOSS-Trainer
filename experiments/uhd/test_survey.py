@@ -1,4 +1,5 @@
 """CPU tests for survey.py on the folder layouts people use."""
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import io
 import json
@@ -179,17 +180,40 @@ class SurveyTests(unittest.TestCase):
             moved = base.copy()
             if k % 6 >= 3:  # Loops between two poses. Only a small part moves.
                 moved[40:120, 40:120] = 255 - moved[40:120, 40:120]
-            moved[0, k] = 0
+            moved[0, k] ^= 1  # No two files are the same.
             Image.fromarray(moved).save(self.root / f"alice_01_cutscene_{k:04d}.png")
             Image.fromarray(np.roll(base, 40 * k, 0)).save(self.root / f"alice_01_interaction_{k:04d}.png")
         Image.fromarray(base).save(self.root / "alice_01_standing.png")
         self.assertEqual(self.run_survey("--frames"), 0)
         for text in ("이어지는 그림 2묶음, 24장 (묶음당 12~12장", "나머지 1장은 낱장", "alice_01_cutscene: 12장 → 2, 2, 2",
-                     "거의 똑같은 것만 뺌 (기준 3%): 전체 25장 중 "):
+                     "거의 똑같은 것만 뺌 (기준 1.2%): 전체 25장 중 "):
             self.assertIn(text, self.out)
         self.assertGreaterEqual(int(re.search(r"interaction: 12장 → (\d+)", self.out)[1]), 6)
         self.assertEqual(len(list(self.root.iterdir())), 25)
         self.assertTrue((self.runs / "frames.png").is_file())
+
+    def test_closed_eyes_count_and_swaying_does_not(self):
+        """Closed eyes change far fewer pixels than swaying does, so a plain average gets this wrong."""
+        size, rng = 2048, np.random.default_rng(1)
+        blobs = np.asarray(Image.fromarray(rng.integers(60, 200, (24, 24, 3), dtype=np.uint8)).resize((size // 2, size - 200)))
+        still = np.zeros((size, size, 4), np.uint8)
+        still[100:-100, 500:500 + size // 2] = np.dstack([blobs, np.full(blobs.shape[:2], 255, np.uint8)])
+        still[600:680, 900:1100, :3] = 230
+        still[610:670, 940:980, :3] = still[610:670, 1020:1060, :3] = 20  # Two eyes.
+        closed = still.copy()
+        closed[610:670, 940:1060, :3] = 230
+        swayed = np.roll(still, 6, 1)
+        flat = [x[..., :3].astype(int) * (x[..., 3:] > 0) for x in (still, closed, swayed)]
+        self.assertLess(np.abs(flat[1] - flat[0]).mean(), np.abs(flat[2] - flat[0]).mean() / 3)
+        self.root.mkdir()
+        for k, picture in enumerate((still, swayed, closed)):
+            Image.fromarray(picture).save(self.root / f"{k}.png", compress_level=1)
+        pictures = np.stack([survey.thumb(dict(path=self.root / f"{k}.png")) for k in range(3)])
+        with ThreadPoolExecutor(2) as pool:
+            scores = survey.novelty(pictures, pool)
+        self.assertEqual(scores[0], 1)
+        self.assertLess(scores[1], survey.LEVELS[0])
+        self.assertGreater(scores[2], survey.LEVELS[1])
 
     def test_caption_mistakes(self):
         for k in range(8):

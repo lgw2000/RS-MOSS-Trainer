@@ -148,7 +148,7 @@ class PickTests(unittest.TestCase):
         self.build()
         self.assertEqual(self.pick("--cap", "6"), 0)
         first = (self.runs / "picks.json").read_text()
-        self.assertIn("120장 중 12장. 빠진 이유: 거의 같은 프레임(차이 3% 미만) 100장, 상한을 넘음 8장", self.out)
+        self.assertIn("120장 중 12장. 빠진 이유: 거의 같은 프레임(차이 1.2% 미만) 100장, 상한을 넘음 8장", self.out)
         for n, path in enumerate(sorted(self.root.glob("*.txt"))):
             path.write_text(f"any, tag, {n}") if n % 2 else path.unlink()
         self.assertEqual(self.pick("--cap", "6"), 0)

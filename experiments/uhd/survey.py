@@ -272,7 +272,10 @@ def report_whole(root, folder, images, extension, artists):
 
 
 FRAME = re.compile(r"^(.*?)[-_. (]*(\d+)\)?$")
-LEVELS = (0.03, 0.06, 0.12)
+# Judged on imitations of an animation: swaying and compression stay below the first level, a blush is above it,
+# closed eyes or an open mouth above the second, a moved hand or a new pose above the third.
+LEVELS = (0.012, 0.04, 0.15)
+SIDE, TILE = 512, 8
 
 
 def sequences(images):
@@ -285,25 +288,57 @@ def sequences(images):
     return {k: [i for *_, i in sorted(v, key=lambda x: x[:2])] for k, v in out.items() if len(v) > 1}
 
 
-def thumb(i, side=96):
+def thumb(i, side=SIDE):
+    """The picture on grey as [itself, darkest nearby, brightest nearby], each side x side x 3."""
     with Image.open(i["path"]) as image:
         image.draft("RGB", (side, side))
         image = image.convert("RGBA").resize((side, side), Image.Resampling.BOX, reducing_gap=2)
-        flat = Image.new("RGBA", image.size, (128, 128, 128, 255))
-        flat.alpha_composite(image)
-    return np.asarray(flat.convert("RGB"), np.int16)
+    flat = Image.new("RGBA", image.size, (128, 128, 128, 255))
+    flat.alpha_composite(image)
+    picture = np.asarray(flat.convert("RGB"))
+
+    def nearby(best):
+        found = picture
+        for ways in ((2, 0), (0, 2)):  # Down and up, then sideways.
+            wide = np.pad(found, [(w, w) for w in ways] + [(0, 0)], mode="edge")
+            found = best.reduce([wide[k if ways[0] else slice(None), k if ways[1] else slice(None)]
+                                 for k in (slice(n, n + side) for n in range(5))])
+        return found
+
+    return np.stack([picture, nearby(np.minimum), nearby(np.maximum)])
 
 
-def distinct(pictures, level):
-    """Greedy choice of pictures that differ from every earlier choice in at least one of 144 tiles."""
-    kept = []
-    for k, picture in enumerate(pictures):
-        if kept:
-            gap = np.abs(np.stack([pictures[j] for j in kept]) - picture).reshape(len(kept), 12, 8, 12, 8, 3)
-            if (gap.mean(axis=(2, 4, 5)).max(axis=(1, 2)) / 255).min() < level:
-                continue
-        kept.append(k)
-    return kept
+def gap(one, many):
+    """The largest change in any small tile, from 0 to 1, between one picture and each of the others.
+
+    A colour that the other picture has within two pixels does not count. That hides small movement of
+    the whole figure, but not closed eyes, which hardly change the average over the picture.
+    """
+    def beyond(picture, low, high):
+        return np.maximum(np.maximum(picture, high) - high, low - np.minimum(picture, low))
+
+    change = np.maximum(beyond(one[0], many[:, 1], many[:, 2]), beyond(many[:, 0], one[1], one[2]))
+    n = len(many), SIDE // TILE, TILE, SIDE // TILE, TILE * 3
+    return change.reshape(n).sum(axis=4, dtype=np.uint16).sum(axis=2, dtype=np.uint32).max(axis=(1, 2)) / (TILE * TILE * 3 * 255)
+
+
+def novelty(pictures, pool):
+    """How much each picture differs from those taken before it. The most different one is taken each time.
+
+    The first picture gets 1. Pictures that hardly differ from a taken one are never taken and keep that
+    small difference. The pictures taken down to any level differ at least that much from each other.
+    """
+    near, score, left, k = np.ones(len(pictures)), np.zeros(len(pictures)), np.arange(len(pictures)), 0
+    while True:
+        score[k], left = near[k], left[left != k]
+        parts = [left[n:n + 16] for n in range(0, len(left), 16)]
+        for part, found in zip(parts, pool.map(lambda part: gap(pictures[k], pictures[part]), parts)):
+            near[part] = np.minimum(near[part], found)
+        same = near[left] < LEVELS[0]
+        score[left[same]], left = near[left[same]], left[~same]
+        if not len(left):
+            return score
+        k = left[near[left].argmax()]
 
 
 def report_frames(root, images, path):
@@ -318,8 +353,9 @@ def report_frames(root, images, path):
     rows, longest = [], sorted(runs, key=lambda k: -len(runs[k]))
     with ThreadPoolExecutor(8) as pool:
         for key in longest:
-            pictures = list(pool.map(thumb, runs[key]))
-            chosen = {level: distinct(pictures, level) for level in LEVELS}
+            pictures = np.stack(list(pool.map(thumb, runs[key])))
+            scores = novelty(pictures, pool)
+            chosen = {level: np.flatnonzero(scores >= level) for level in LEVELS}
             for level in LEVELS:
                 kept[level] += len(chosen[level])
             if len(rows) < 8:
@@ -327,11 +363,11 @@ def report_frames(root, images, path):
                 rows.append(f"  {name}: {len(pictures)}장 → " + ", ".join(str(len(chosen[x])) for x in LEVELS))
                 strip(pictures, chosen, path, len(rows))
     total = len(images)
-    for level, text in zip(LEVELS, ("거의 똑같은 것만 뺌", "작은 움직임까지 뺌", "큰 차이만 남김")):
+    for level, text in zip(LEVELS, ("거의 똑같은 것만 뺌", "홍조처럼 옅은 변화까지 뺌", "표정 변화까지 빼고 큰 차이만 남김")):
         n = total - inside + kept[level]
-        print(f"  {text} (기준 {level:.0%}): 전체 {total}장 중 {n}장이 서로 다름 ({n / total:.0%})")
-    print("긴 묶음부터 (기준 3%, 6%, 12%에서 남는 장수):\n" + "\n".join(rows))
-    print(f"미리보기: {path} (긴 묶음 8개에서 고르게 뽑은 16장. 초록 점은 순서대로 기준 3%, 6%, 12%에서 남는 그림)")
+        print(f"  {text} (기준 {level:.1%}): 전체 {total}장 중 {n}장이 서로 다름 ({n / total:.0%})")
+    print("긴 묶음부터 (기준 " + ", ".join(f"{x:.1%}" for x in LEVELS) + "에서 남는 장수):\n" + "\n".join(rows))
+    print(f"미리보기: {path} (긴 묶음 8개에서 고르게 뽑은 16장. 초록 점은 순서대로 위 세 기준에서 남는 그림)")
 
 
 def strip(pictures, chosen, path, row, columns=16, side=96):
@@ -340,7 +376,7 @@ def strip(pictures, chosen, path, row, columns=16, side=96):
     count = min(columns, len(pictures))
     for column in range(count):
         k, y = column * len(pictures) // count, (row - 1) * (side + 10)
-        page.paste(Image.fromarray(pictures[k].astype(np.uint8)), (column * side, y + 10))
+        page.paste(Image.fromarray(pictures[k, 0]).resize((side, side)), (column * side, y + 10))
         for dot, level in enumerate(LEVELS):
             pen.ellipse((column * side + 10 * dot + 2, y + 2, column * side + 10 * dot + 8, y + 8),
                         fill="green" if k in chosen[level] else "lightgray")
