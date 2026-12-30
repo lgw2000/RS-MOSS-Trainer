@@ -12,6 +12,7 @@ from unittest.mock import patch
 from PIL import Image
 
 import sample
+import survey
 from rs_moss.schedule import Plan
 
 GROUP = r"^(.+?_\d+)_"
@@ -85,6 +86,40 @@ class SampleTests(unittest.TestCase):
         everything = sample.draw(scenes, 999, .25, 256 ** 2, 512 ** 2, sample.random.Random(0))
         self.assertEqual(len({i["path"] for i in everything}), 303)
 
+    def test_a_scene_with_mixed_sizes_is_one_scene(self):
+        for wide in (lambda f: f % 2, lambda f: f < 9, lambda f: f > 90):  # Spread out, or all close together.
+            scenes = self.scenes((200, 100), (200, 100), (200, 100))
+            for i in scenes[0]:
+                i["size"] = (300, 300) if wide(i["frame"]) else (200, 200)
+            for seed in range(100):
+                rng = sample.random.Random(seed)
+                out = sample.draw(scenes, 24, .25, 256 ** 2, 512 ** 2, rng)
+                self.assertEqual(Counter(i["scene"] for i in out), {0: 8, 1: 8, 2: 8})
+                self.assertEqual(len({i["path"] for i in out}), 24)
+                self.assertGreaterEqual(sum(i["size"][0] == 300 for i in out), 6)
+                self.assertEqual(len({i["scene"] for i in sample.draw(scenes, 3, .25, 256 ** 2, 512 ** 2, rng)}), 3)
+
+    def test_odd_skins_keep_the_count(self):
+        rng = sample.random.Random(0)
+        for _ in range(400):
+            scenes = self.scenes(*((200, rng.randint(1, 30)) for _ in range(rng.randint(1, 6))))
+            for i in (i for s in scenes for i in s):
+                i["size"] = (rng.choice((200, 300, 500)),) * 2
+            count, total = rng.randint(1, 80), sum(map(len, scenes))
+            for share, large in ((.25, 256 ** 2), (0, float("inf"))):
+                out = sample.draw(scenes, count, share, large, 512 ** 2, rng)
+                self.assertEqual(len({i["path"] for i in out}), min(count, total))
+                self.assertEqual(len(out), min(count, total))
+                many = sum(sample.area(i) > large for s in scenes for i in s)
+                self.assertGreaterEqual(sum(sample.area(i) > large for i in out), min(many, sample.math.ceil(len(out) * share)))
+
+    def test_decomposed_korean_names_match(self):
+        for form in ("NFC", "NFD"):
+            self.add(sample.unicodedata.normalize(form, f"{form}_01_상호작용"), (300, 300), 20)
+        self.assertEqual(self.run_it("--count", "5", "--count-with", "상호작용=9", "--kind", r"_(상호작용)_"), 0)
+        self.assertIn("있는 스킨 2개는 9장씩", self.out)
+        self.assertIn("▶ 5 | 18 | 0 | 0 | 0 | 상호작용 18", self.out)
+
     def test_the_larger_the_likelier_for_the_highest_resolution(self):
         scenes, seen = self.scenes((200, 50), (300, 50), (500, 50), (900, 50)), Counter()
         for seed in range(300):  # Everything is for the highest resolution here.
@@ -133,6 +168,10 @@ class SampleTests(unittest.TestCase):
         self.assertNotIn("폴더마다", self.out)
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_it("--count", "4", "--link", str(self.root.resolve() / "o2" / "new"))
+        with contextlib.redirect_stdout(io.StringIO()):  # The listing of the linked folder itself works too.
+            survey.main([str(self.root), "--group", r"/([^/]+?_\d+)_[^/]*$", "--save-groups", str(self.runs / "h.json")])
+        self.assertEqual(self.run_it("--group", str(self.runs / "h.json"), "--count", "10"), 0)
+        self.assertEqual(len(self.drawn()), 10)
 
     def test_skins_with_a_kind_get_their_own_number(self):
         (self.root / "extra").mkdir()

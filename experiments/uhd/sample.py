@@ -23,6 +23,7 @@ import random
 import re
 import shlex
 import sys
+import unicodedata
 
 from pick import KIND, link
 from rs_moss.schedule import grouping, parse
@@ -32,25 +33,43 @@ from tune import ROOT, SUFFIXES
 COUNTS = (25, 40, 50, 60, 75, 100, 150, 200)
 
 
-def draw(scenes, count, share, large, top, rng):
-    """count images of one skin. Every scene is a list in frame order, either all above large or all not."""
-    count = min(count, sum(map(len, scenes)))
-    had = [0] * len(scenes)
-    # What a scene gains from the highest resolution. More pixels than that shows are no use.
-    gain = [min(area(s[0]), top) - large for s in scenes]
+def nfc(text):
+    return unicodedata.normalize("NFC", str(text))  # macOS may write Korean names as separate letters.
 
-    def turn(cost, allowed):
-        left = [n for n, s in enumerate(scenes) if had[n] < len(s) and allowed(n)]
+
+def draw(scenes, count, share, large, top, rng):
+    """count images of one skin. Every scene is a list in frame order."""
+    count = min(count, sum(map(len, scenes)))
+    big = [[area(i) > large for i in s] for s in scenes]
+    # What a scene gains from the highest resolution on average. More pixels than that shows are no use.
+    gain = [sum(min(area(i), top) - large for i in s if area(i) > large) / max(1, sum(b)) for s, b in zip(scenes, big)]
+    up = [0] * len(scenes)  # Images of each scene for the highest resolution.
+
+    def turn(had, room, cost):
+        left = [n for n in range(len(scenes)) if had[n] < room[n]]
         if left:
             had[min(left, key=lambda n: (cost(n), rng.random()))] += 1
         return bool(left)
 
     for _ in range(math.ceil(count * share)):
-        if not turn(lambda n: (had[n] + rng.random()) / gain[n], lambda n: gain[n] > 0):
+        if not turn(up, list(map(sum, big)), lambda n: (up[n] + rng.random()) / gain[n]):
             break
+    had = up[:]
     while sum(had) < count:
-        turn(lambda n: had[n], lambda n: True)
-    return [rng.choice(s[j * len(s) // k:(j + 1) * len(s) // k]) for s, k in zip(scenes, had) for j in range(k)]
+        turn(had, list(map(len, scenes)), lambda n: had[n])
+
+    out = []
+    for s, b, k, need in zip(scenes, big, had, up):
+        parts = [range(j * len(s) // k, (j + 1) * len(s) // k) for j in range(k)]
+        able = [j for j, part in enumerate(parts) if any(b[f] for f in part)]
+        able = set(rng.sample(able, min(need, len(able))))
+        frames = [rng.choice([f for f in part if b[f] or j not in able]) for j, part in enumerate(parts)]
+        # Large frames that sit close together leave some stretches without one.
+        lack = max(0, need - sum(b[f] for f in frames))
+        frames = [f for f in frames if b[f]] + rng.sample([f for f in frames if not b[f]], k - sum(b[f] for f in frames) - lack)
+        frames += rng.sample([f for f in range(len(s)) if b[f] and f not in frames], lack)
+        out += [s[f] for f in sorted(frames)]
+    return out
 
 
 def main(argv=None):
@@ -68,8 +87,8 @@ def main(argv=None):
     root = Path(os.path.abspath(a.path.expanduser()))
     root = root.parent.resolve() / root.name  # A linked data set keeps the paths survey.py listed for its parent folder.
     try:
-        find_skin, find_kind, sizes = grouping(a.group), re.compile(a.kind), sorted(parse(a.schedule))
-        special = [(re.compile(rule), int(n)) for rule, _, n in (x.rpartition("=") for x in a.count_with)]
+        find_skin, find_kind, sizes = grouping(a.group), re.compile(nfc(a.kind)), sorted(parse(a.schedule))
+        special = [(re.compile(nfc(rule)), int(n)) for rule, _, n in (x.rpartition("=") for x in a.count_with)]
         if any(not rule.pattern or n < 1 for rule, n in special):
             raise ValueError("--count-with takes REGEX=N with a number from 1")
     except (OSError, ValueError, re.error) as exc:
@@ -89,7 +108,7 @@ def main(argv=None):
         found = list(pool.map(probe, (f for f in walk(root) if f.suffix.lower() in SUFFIXES)))
     images, skins = [i for i in found if "size" in i], defaultdict(list)
     for i in images:
-        kind = find_kind.search(i["path"].stem)
+        kind = find_kind.search(nfc(i["path"].stem))
         i["kind"] = kind and (kind[1] if kind.groups() else kind[0]) or "?"
         frame = FRAME.match(i["path"].stem)
         i["scene"] = str(i["path"].parent), frame[1] if frame else i["path"].stem
@@ -114,7 +133,7 @@ def main(argv=None):
     fixed, matched = {}, Counter()  # Skins with a number of their own.
     for key, group in skins.items():
         for rule, n in special:
-            if any(rule.search(i["path"].relative_to(root).as_posix()) for i in group):
+            if any(rule.search(nfc(i["path"].relative_to(root))) for i in group):
                 fixed[key] = n
                 matched[rule.pattern] += 1
                 break
@@ -124,7 +143,7 @@ def main(argv=None):
     for key, group in skins.items():
         scenes = defaultdict(list)
         for i in sorted(group, key=lambda i: (i["scene"], i["frame"], str(i["path"]))):
-            scenes[i["scene"], area(i) > large].append(i)
+            scenes[i["scene"]].append(i)
         parts[key], names_of[key] = list(scenes.values()), {i["scene"] for i in group}
     for rule, n in special:
         print(f"{'  ' if matched[rule.pattern] else '⚠ '}{rule.pattern!r}가 있는 스킨 {matched[rule.pattern]}개는 {n}장씩")

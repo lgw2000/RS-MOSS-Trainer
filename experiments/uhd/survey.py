@@ -407,7 +407,8 @@ def main(argv=None):
     p.add_argument("--schedule", default="2560:75%,3072:25%", help="Schedule for the comparison")
     p.add_argument("--write", action="store_true", help="Create $MOSS_RUNS/custom.toml with every folder found")
     a = p.parse_args(argv)
-    root = a.path.expanduser().resolve()
+    root = Path(os.path.abspath(a.path.expanduser()))
+    root = root.parent.resolve() / root.name  # Also for a linked folder the same paths as from its parent folder.
     if not root.is_dir():
         p.error(f"폴더가 없습니다: {root}")
     try:
