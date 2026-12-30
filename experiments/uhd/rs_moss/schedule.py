@@ -10,6 +10,7 @@ originals of each group. A group is a folder, or what --schedule-group matches i
 names of one folder. A pattern with a slash is matched against whole paths instead, across folders.
 It can also be a .json file that lists the group of every path, for names without a clear rule.
 """
+from collections import Counter
 import copy
 from fractions import Fraction
 import hashlib
@@ -108,8 +109,8 @@ def grouping(rule):
 
 
 class Plan:
-    def __init__(self, text, epochs, seed, by="turn", group=None):
-        self.entries = parse(text)
+    def __init__(self, text, epochs, seed, by="turn", group=None, rounds=1):
+        self.entries, self.rounds = parse(text), rounds
         self.slots = cycle(self.entries)
         self.epochs, self.seed = epochs, seed
         self.text = ",".join(f"{size}:{weight}" for size, weight in self.entries)
@@ -118,6 +119,8 @@ class Plan:
             # A listing is known by its contents, so that a resumed run cannot use an edited one.
             name = hashlib.sha256(Path(group).read_bytes()).hexdigest()[:16] if (group or "").endswith(".json") else group
             self.text += f" by size in {name or 'folders'}"
+        if rounds > 1:
+            self.text += f" in {rounds} rounds"
         self.tables = {}
         self.items = []
         self.found = None
@@ -171,8 +174,14 @@ class Plan:
         return {self.items[i][0] for epoch in range(self.epochs) for i in range(len(self)) if self.entry(epoch, i) == number}
 
     def phases(self, epoch, order):
-        """Keep the shuffled order inside each phase. Phases follow the order of the entries."""
-        return sorted(order, key=lambda item: self.entry(epoch, item))
+        """Keep the shuffled order inside each phase. Phases follow the order of the entries, once per round."""
+        entry = {item: self.entry(epoch, item) for item in order}
+        count, seen, turn = Counter(entry.values()), Counter(), {}
+        for item in order:
+            e = entry[item]
+            turn[item] = seen[e] * self.rounds // count[e]
+            seen[e] += 1
+        return sorted(order, key=lambda item: (turn[item], entry[item]))
 
     def bind(self, group):
         """List the images, then drop those a dataset never serves so they are not cached there."""

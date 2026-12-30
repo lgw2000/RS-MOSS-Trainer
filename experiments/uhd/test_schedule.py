@@ -1,5 +1,6 @@
 """CPU tests for --schedule. check_midrun.py runs it through real sd-scripts datasets."""
 from collections import Counter
+from itertools import groupby
 import random
 from types import SimpleNamespace
 import unittest
@@ -77,6 +78,27 @@ class ScheduleTests(unittest.TestCase):
                 self.assertEqual(part, [i for i in order if i in set(part)])
             last += got[750:]
         self.assertEqual(sorted(last), list(range(1000)))
+
+    def test_rounds(self):
+        plan, _ = self.plan("2560:3,3072:1", 2)
+        self.assertNotIn("round", plan.text)
+        order = list(range(1000))
+        random.Random(0).shuffle(order)
+        for epoch in range(2):
+            plan.rounds = 1
+            once = plan.phases(epoch, order)
+            plan.rounds = 4
+            got = plan.phases(epoch, order)
+            self.assertEqual(sorted(got), sorted(once))
+            sizes = [plan.entry(epoch, i) for i in got]
+            self.assertEqual([(k, len(list(g))) for k, g in groupby(sizes)][::2], [(0, 188), (0, 187), (0, 188), (0, 187)])
+            self.assertEqual(sizes.count(1), 250)
+            self.assertEqual(sizes[-1], 1)
+            for e in (0, 1):
+                self.assertEqual([i for i in got if plan.entry(epoch, i) == e], [i for i in once if plan.entry(epoch, i) == e])
+        plan.rounds = 5000  # More rounds than images.
+        self.assertEqual(sorted(plan.phases(0, order)), sorted(order))
+        self.assertIn("in 4 rounds", Plan("2560:3,3072:1", 1, 42, rounds=4).text)
 
     def by_size(self, images, text="2560:3,3072:1", epochs=4, group=r"^(\w+?)_"):
         plan = Plan(text, epochs, 42, "size", group)

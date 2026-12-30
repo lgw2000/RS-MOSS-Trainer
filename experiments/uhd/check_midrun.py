@@ -382,6 +382,17 @@ num_repeats = 1
             listing.write_text(json.dumps({str(p): p.name[0] for p in images.glob("*.png")}))
             _, listed = self.run_training("skins_listed", *extra[:5], str(listing), epochs=3)
             self.assertEqual(listed, log)
+            rounds = *extra, "--schedule-rounds", "2"
+            _, turned = self.run_training("skins_rounds", *rounds, "--save-every-steps", "3", "--save-state", epochs=3)
+            for epoch in range(3):
+                rows = turned[8 * epoch:8 * epoch + 8]
+                self.assertEqual([r[0][1:] == (384, 384) for r in rows], ([False] * 3 + [True]) * 2)
+                self.assertEqual(sorted(r[3][1] for r in rows), list(range(1, 9)))
+            state = str(self.root / "skins_rounds" / "moss_lora-step00000015-state")
+            _, part = self.run_training("skins_rounds_again", *rounds, "--resume", state, epochs=3)
+            self.assertEqual(part, turned[15:])
+            with self.assertRaises(ValueError):
+                self.run_training("skins_rounds_other", *extra, "--resume", state, epochs=3)
             with self.assertRaises(ValueError):
                 self.run_training("skins_other", *extra[:2], "--resume", str(full / "moss_lora-step00000015-state"), epochs=3)
 

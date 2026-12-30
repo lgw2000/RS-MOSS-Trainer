@@ -66,6 +66,8 @@ def options(argv=None):
                    help="Who gets the higher resolutions. turn: all images in turn. size: the largest originals of each group.")
     p.add_argument("--schedule-group", metavar="RULE",
                    help="With --schedule-by size: the part of a file name shared by one group, or of the whole path if it has a slash. Or a .json file with {path: group}. Default: its folder.")
+    p.add_argument("--schedule-rounds", type=positive, default=1, metavar="N",
+                   help="Go through the phases N times per epoch, with the same images at the same resolutions. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -81,6 +83,8 @@ def options(argv=None):
             p.error(f"--schedule: {exc}")
     if a.schedule_by == "size" and not a.schedule or a.schedule_group and a.schedule_by != "size":
         p.error("--schedule-group needs --schedule-by size, which needs --schedule")
+    if a.schedule_rounds > 1 and not a.schedule:
+        p.error("--schedule-rounds needs --schedule")
     if a.schedule_group:
         from rs_moss.schedule import grouping
         try:
@@ -371,7 +375,7 @@ def main():
     windows = plan = None
     if a.schedule:
         from rs_moss import schedule
-        plan = schedule.Plan(a.schedule, a.epochs, a.seed, a.schedule_by, a.schedule_group)
+        plan = schedule.Plan(a.schedule, a.epochs, a.seed, a.schedule_by, a.schedule_group, a.schedule_rounds)
         with a.dataset.open("rb") as f:
             spec = schedule.expand(tomllib.load(f), plan.entries)
         args.dataset_config = str(a.output / "schedule.json")

@@ -180,13 +180,13 @@ num_repeats = 2
     def test_largest_of_each_skin(self):
         for path in self.images.iterdir():
             path.rename(path.with_name("skin" + "aabbab"[int(path.stem)] + "_" + path.name))
-        flags = "--schedule-by", "size", "--schedule-group", "^(skin.)_"
+        flags = "--schedule-by", "size", "--schedule-group", "^(skin.)_", "--schedule-rounds", "3"
         self.assertEqual(self.tune(*flags, "--check"), 0)
         self.assertIn("▶ 묶음마다 큰 원본부터 (--schedule-by size · 묶음 2개): 1에포크 768² 차례 3번 중 3번이", self.out)
         self.assertIn("512² 이하 1장", self.out)
         self.assertEqual(self.tune(), 0)
         script = (self.work / "train.sh").read_text()
-        self.assertIn("--schedule-by size --schedule-group '^(skin.)_'", script)
+        self.assertIn("--schedule-by size --schedule-group '^(skin.)_' --schedule-rounds 3", script)
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             self.tune("--schedule-by", "turn")
         self.assertEqual(self.tune("--change-fixed", "--schedule-group", "^x", "--check", "--name", "b"), 2)

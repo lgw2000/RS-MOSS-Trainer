@@ -38,6 +38,7 @@ def parser():
     p.add_argument("--schedule", metavar="PLAN", help="Such as 2560:75%%,3072:25%%")
     p.add_argument("--schedule-by", choices=("turn", "size"), default="turn", help="See train.py --help")
     p.add_argument("--schedule-group", metavar="RULE")
+    p.add_argument("--schedule-rounds", type=int, default=1, metavar="N")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
@@ -94,8 +95,8 @@ def options(argv=None, runs=None):
         p.error(f"--schedule-group: {exc}")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
-    if min(a.rank, a.epochs, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
-        p.error("--rank, --alpha, --epochs, --lr and --save-every-steps must be positive")
+    if min(a.rank, a.epochs, a.schedule_rounds, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
+        p.error("--rank, --alpha, --epochs, --lr, --schedule-rounds and --save-every-steps must be positive")
     if not (a.name.isascii() and a.name.replace("_", "").isalnum() and a.name == a.name.lower()):
         p.error("--name: use lowercase letters, digits and _")
     if path:
@@ -110,7 +111,8 @@ def choices(a):
 
 
 def order(a):
-    return ["--schedule-by", a.schedule_by, *(["--schedule-group", a.schedule_group] if a.schedule_group else [])]
+    return ["--schedule-by", a.schedule_by, *(["--schedule-group", a.schedule_group] if a.schedule_group else []),
+            *(["--schedule-rounds", str(a.schedule_rounds)] if a.schedule_rounds > 1 else [])]
 
 
 def device(gpu):
@@ -378,7 +380,8 @@ class Bench:
     def smoke(self, mode, flags):
         """Train and save for real, resume from the middle, and compare the two LoRAs."""
         plan = ",".join(f"{size}:1" for size, _ in self.a.entries)
-        flags = [*flags, "--schedule", plan, "--schedule-by", self.a.schedule_by, "--epochs", "2", "--noise-levels", self.a.noise_levels]
+        flags = [*flags, "--schedule", plan, "--schedule-by", self.a.schedule_by, "--schedule-rounds", str(self.a.schedule_rounds),
+                 "--epochs", "2", "--noise-levels", self.a.noise_levels]
         every, total = max(1, self.count // 2), 2 * self.count
         folder, error = self.run("save", mode, [*flags, "--save-every-steps", str(every)])
         if error:
@@ -439,7 +442,7 @@ def training(a, runs, mode, flags, seconds):
 
 
 def defaults(a):
-    return dict(schedule_by=a.schedule_by, rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+    return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
                 background=a.background or "없음", seed=a.seed)
 
 
