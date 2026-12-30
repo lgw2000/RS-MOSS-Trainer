@@ -32,8 +32,10 @@ LABELS = (r"^\s*(?P<artist>[^,\n]+),\s*(?P<character>[^,\n]+),\s*(?P<outfit>[^,\
 
 def walk(root):
     files = []
-    for folder, below, names in os.walk(root):
-        below[:] = sorted(d for d in below if not d.startswith(".") and d not in SKIP)
+    for folder, below, names in os.walk(root, followlinks=True):
+        here = Path(folder).resolve()
+        below[:] = sorted(d for d in below if not d.startswith(".") and d not in SKIP
+                          and Path(folder, d).resolve() not in (here, *here.parents))  # A link back up never ends.
         files += [Path(folder, n) for n in sorted(names) if not n.startswith(".")]
     return files
 
@@ -143,7 +145,7 @@ def show_group(root, key, group, limit=10):
     return lines + [f"    … {len(group) - limit}장 더"] * (len(group) > limit)
 
 
-def sheet(root, groups, path, rows=6, columns=8, side=240):
+def sheet(root, groups, path, rows=6, columns=8, side=240, choose=spread_out):
     """Small pictures of a few groups, largest original first, to check the grouping by eye."""
     keys = sorted(groups, key=str)
     keys = [keys[(2 * k + 1) * len(keys) // (2 * min(rows, len(keys)))] for k in range(min(rows, len(keys)))]
@@ -158,7 +160,7 @@ def sheet(root, groups, path, rows=6, columns=8, side=240):
 
     with ThreadPoolExecutor(4) as pool:
         for row, key in enumerate(keys):
-            picked = spread_out(groups[key], columns)
+            picked = choose(groups[key], columns)
             for column, (i, image) in enumerate(zip(picked, pool.map(small, picked))):
                 x, y = column * side, row * (side + 16)
                 page.paste(image, (x, y + 14), image)
@@ -427,7 +429,7 @@ def main(argv=None):
     if a.captions is not None:
         whole = {}
         for folder in a.whole:
-            whole[folder] = [i for i in images if (root / folder).resolve() in i["path"].resolve().parents]
+            whole[folder] = [i for i in images if Path(os.path.normpath(root / folder)) in i["path"].parents]
             if not whole[folder]:
                 p.error(f"--whole: no images in {root / folder}")
         apart = {str(i["path"]): f"whole {folder}" for folder, items in whole.items() for i in items}
