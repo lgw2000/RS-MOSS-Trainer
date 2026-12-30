@@ -287,6 +287,10 @@ num_repeats = 2
         rows, cache, saves = tune.needs(a, images)
         self.assertEqual([(r["steps"], r["cached"]) for r in rows], [(7500, 7500), (2500, 2500)])
         self.assertAlmostEqual(cache / 1e9, 7500 * 13.1e-3 + 2500 * 18.9e-3 + 20, delta=1)
+        # 10,000 steps saved every 400 steps, two more LoRA files and three states.
+        self.assertAlmostEqual(saves / 1e9, 27 * 2.4 + 42, delta=0.1)
+        a.save_every_steps = 1000
+        self.assertAlmostEqual(tune.needs(a, images)[2] / 1e9, 12 * 2.4 + 42, delta=0.1)
         a.epochs = 4
         self.assertEqual([r["cached"] for r in tune.needs(a, images)[0]], [10000, 10000])
 

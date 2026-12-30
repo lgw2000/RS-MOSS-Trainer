@@ -198,7 +198,8 @@ def needs(a, images):
                     for i in (by_path[p] for p in used))
         rows.append(dict(size=size, steps=steps * weight / len(plan.slots), cached=len(used)))
     # Text features, LoRA files and resumable states.
-    files = steps * a.epochs / 1000 + 2
+    # Saves come about hourly, every 400-600 steps at 2560-3072. The step time is not measured yet, so take 400.
+    files = steps * a.epochs / (a.save_every_steps or 400) + 2
     return rows, disk + len(images) * 2e6, a.rank / 512 * (files * 2.4e9 + 3 * 14e9)
 
 
