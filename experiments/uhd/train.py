@@ -500,6 +500,8 @@ def main():
         if a.background:
             from rs_moss import background
             background.install(stack, a.background)
+        from rs_moss import prefetch
+        prefetch.install(stack, a.background)
         samplers = stack.enter_context(midrun.tracked(position, plan, completed))
         if fast:
             from rs_moss.guard import guard_kernel_check

@@ -14,12 +14,14 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tomllib
 
+from rs_moss import prefetch
 from rs_moss.schedule import Plan, grouping, parse
 
 ROOT = Path(__file__).resolve().parent
@@ -324,8 +326,8 @@ def sample(images, top, folder, count=4):
 
 
 class Bench:
-    def __init__(self, a, gpu, work, count, largest):
-        self.a, self.gpu, self.work, self.count = a, gpu, work, count
+    def __init__(self, a, gpu, work, count, largest, mean):
+        self.a, self.gpu, self.work, self.count, self.mean = a, gpu, work, count, mean
         self.stamp, self.largest = work.name, largest
 
     def run(self, name, mode, flags, cached=True):
@@ -333,6 +335,8 @@ class Bench:
         label = f"{self.stamp}_{name}"
         env = {k: v for k, v in os.environ.items() if k != "MOSS_LIMIT"}
         env.update(MOSS_RUNS=str(self.work), MOSS_CACHED=str(int(cached)), MOSS_STATS="1", MOSS_PYTHON=sys.executable)
+        if not cached:
+            env["MOSS_PREFETCH"] = "0"  # Time each part alone. prepare() works out how they overlap.
         if "--big-vram" not in flags:
             env["MOSS_LIMIT"] = str(self.gpu["vram"] - 2048)  # Audits otherwise stop at 13,600 MiB.
         print(f"[{datetime.now():%H:%M}] {name}", flush=True)
@@ -360,11 +364,22 @@ class Bench:
                     state=[[s.get(k) for k in ("output", "weights", "gradients", "adam")] for s in report["steps"]])
 
     def prepare(self, size):
-        """Fill the caches. Seconds per image come from the times the files were written."""
+        """Fill the caches one image at a time. Return the seconds per image of a run that prefetches."""
         folder, error = self.run(f"prepare_{size}", "boost", [*self.profile, "--schedule", str(size), "--audit", "1"], cached=False)
         times = sorted(f.stat().st_mtime for f in self.work.glob("images*/*_mosstile*.npz"))
         gaps = sorted(b - a for a, b in zip(times, times[1:]))
-        return error, gaps[len(gaps) // 2] if gaps and not error else None
+        if error or not gaps:
+            return error, None
+        return None, self.overlapped(gaps[len(gaps) // 2], ROOT / "logs" / f"{self.stamp}_prepare_{size}.log")
+
+    def overlapped(self, both, log):
+        """Whichever is slower, the VAE or the workers. Allow 1.5 times for workers that share memory and cores."""
+        found = re.findall(r"Opened (\d+) here in ([\d.]+) s", log.read_text() if log.is_file() else "")
+        workers, _ = prefetch.plan(self.mean)
+        if not found or workers < 1:
+            return both
+        opening = float(found[-1][1]) / int(found[-1][0])
+        return min(both, max(both - opening, 1.5 * opening / workers))
 
     def candidates(self):
         self.profile = ["--blackwell" if self.gpu["sm"] == [12, 0] else "--ada-1k"]
@@ -483,7 +498,7 @@ def describe(a, gpu, warn, rows, candidates, results, caching, picked, smoke, sc
         train = picked["hours"][picked["pick"]] * a.epochs
         cache = sum(r["cached"] * caching[r["size"]] for r in rows) / 3600 if all(caching.values()) else None
         lines += ["", f"- **학습 {train:.1f}시간" + (f" + 처음 한 번 캐시 생성 약 {cache:.1f}시간**" if cache is not None else "** (캐시 생성 시간은 재지 못함)"),
-                  "- 샘플보다 작은 이미지는 더 빠르므로 학습 시간은 대체로 상한입니다. 캐시 시간은 글 캐시를 뺀 값입니다.",
+                  "- 샘플보다 작은 이미지는 더 빠르므로 학습 시간은 대체로 상한입니다. 캐시 시간은 글 캐시를 뺀 값이고, 이미지를 여러 장 동시에 여는 것을 계산에 넣은 추정치입니다.",
                   f"- 실행: `bash {script}`"]
     return "\n".join(lines) + "\n"
 
@@ -512,7 +527,8 @@ def main(argv=None):
     work = runs / f"tune{datetime.now():%m%d%H%M%S}"
     work.mkdir()
     count = sample(images, max(size for size, _ in a.entries), work)
-    bench = Bench(a, gpu, work, count, max(math.prod(i["size"]) for i in images))
+    areas = [math.prod(i["size"]) for i in images]
+    bench = Bench(a, gpu, work, count, max(areas), sum(areas) / len(areas))
     candidates = bench.candidates()
     caching, results = {}, {name: {} for name, *_ in candidates}
     for size, _ in a.entries:

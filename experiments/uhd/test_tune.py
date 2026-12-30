@@ -45,6 +45,9 @@ if [kind, size] in fake["fail"] or a.resume and fake.get("resume_fails") or not 
 a.output.mkdir()
 images = [p for d in spec["datasets"] for s in d["subsets"] for p in Path(s["image_dir"]).glob("*.png")]
 if os.environ["MOSS_CACHED"] == "0":
+    assert (os.environ.get("MOSS_PREFETCH") == "0") == bool(a.audit)  # The real run prefetches.
+    if "opening" in fake:
+        print("Prefetch: 0 images, 0 workers, waited 0 s for them. Opened 4 here in", 4 * fake["opening"], "s")
     now = time.time()
     for k, p in enumerate(images):
         npz = p.with_name(p.stem + "_1x1_mosstilev1t1280o192.npz")
@@ -176,6 +179,13 @@ num_repeats = 2
         a = tune.options(["--rank", "32", "--change-fixed"], self.runs)
         self.assertEqual((a.rank, a.lr), (32, 0.0002))
         self.assertEqual(tune.options([], self.runs).rank, 32)
+
+    def test_cache_time_with_prefetching(self):
+        # The VAE takes 2 - 1.6 s. Workers need 1.6 s each, and half as much again when they run together.
+        for workers, seconds in ((8, 0.4), (2, 1.2), (1, 2), (0, 2)):
+            with self.subTest(workers=workers), patch("rs_moss.prefetch.plan", return_value=(workers, 1)):
+                self.assertEqual(self.tune("--name", f"w{workers}", opening=1.6), 0)
+                self.assertAlmostEqual(self.report["cache_seconds"]["512"], seconds, places=1)
 
     def test_largest_of_each_skin(self):
         for path in self.images.iterdir():
