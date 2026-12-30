@@ -87,6 +87,8 @@ class Graph:
         self.tail = 1
         self.roomy = 0
         self.scratch = None
+        self.has_room = None
+        self.large = False
         self.layout_reserve = int(os.getenv("MOSS_LAYOUT_RESERVE_MIB", "0")) * MiB
         if self.layout_reserve < 0:
             raise ValueError("MOSS_LAYOUT_RESERVE_MIB must be nonnegative")
@@ -279,6 +281,10 @@ class Graph:
                 # before modifying any saved tensors or advancing the model.
                 self.row["probe_error"] = type(exc).__name__
                 self.local = None
+        if self.has_room is not None:
+            # A failed probe has switched this step to recomputation, where the layout says nothing about room.
+            self.large = self.local is not None and self.has_room(n, budget, host, decision)
+            self.row.update(large_heads=self.large, ds_heads=self.hits.get(f"ds_heads_{n}"))  # Empty on the first visit.
         self.row.update(local=self.local, available_MiB=budget // MiB)
         self.plan = None
         if self.bank is not None:
@@ -427,6 +433,7 @@ def activate(model, *, split, projection=None, roomy=False):
                 graph.bank.prepare(model)
         graph.counters = hits
         groups = {}
+        override = {}
         if roomy:
             from . import roomy as big
 
@@ -434,6 +441,9 @@ def activate(model, *, split, projection=None, roomy=False):
             graph.roomy = big.keep_weights(weights, graph.bank)
             print(f"--big-vram: {graph.roomy / 2**30:.1f} GiB of swapped weights stay in VRAM", flush=True)
             graph.scratch = lambda n: big.scratch(n, (sms + 23) // 24, sms)  # policy.partitions
+            if projection is None:
+                graph.has_room = lambda n, *memory: big.has_room(n, (sms + 23) // 24, sms, *memory)
+            override["probe"] = partial(big.verify, probe=routing.probe, hits=hits)
 
         def variant(kernel, n, name):
             runner = routing.variant(kernel, n, name)
@@ -441,17 +451,18 @@ def activate(model, *, split, projection=None, roomy=False):
                 hits["producer_" + str(n)] += 1
                 if roomy:
                     # Neighbouring lengths share a choice. qualify() still checks every length.
-                    key = (n + 127) // 128
+                    key = (n + 127) // 128, graph.large
+                    make = partial(Producer, runner, n)
                     if key not in groups:
-                        groups[key] = big.tune(runner, n, lambda heads: Producer(runner, n, heads), sms, hits)
-                    grouped = Producer(runner, n, groups[key])
+                        groups[key] = big.tune(runner, n, make, sms, hits, graph.large)
+                    grouped = big.group(make, groups[key], lambda: graph.large)
                 else:
                     grouped = Producer(runner, n)
                 hits["ds_heads_" + str(n)] = grouped.heads
                 return grouped
             return runner
 
-        checked = training._bind(routing.qualify, variant=variant)
+        checked = training._bind(routing.qualify, variant=variant, **override)
         sdpa = training._bind(training.make_sdpa, qualify=checked)(hits)
 
         def modulation(layer, x, s, b, hits):

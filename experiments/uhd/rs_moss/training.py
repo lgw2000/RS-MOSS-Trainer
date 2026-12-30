@@ -61,7 +61,7 @@ def make_sdpa(hits,mode=3):
         capacity=total*torch.cuda.get_per_process_memory_fraction(kernel.device)
         return min(free+torch.cuda.memory_reserved(kernel.device),capacity)-used
     def checked(n):
-        if n in verified:
+        if n in verified and not getattr(verified[n],'stale',bool)():
             return verified[n]
         if 'rejected_'+str(n) in hits:
             return None

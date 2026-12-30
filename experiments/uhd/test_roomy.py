@@ -1,11 +1,13 @@
 """CPU tests for --big-vram and --crop. Kernels and timings need a GPU."""
 from collections import Counter
 from contextlib import nullcontext
+import importlib
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PIL import Image
 import torch
@@ -31,15 +33,71 @@ class HeadTests(unittest.TestCase):
                     for heads in roomy.head_choices(n, splits, sms, default):
                         self.assertEqual(24 % heads, 0)
                         self.assertNotEqual(heads, default)
-                        self.assertLess(heads * nr * nr, 2**31)
+                        self.assertLess((heads - 1) * nr * nr, 2**31)
                         self.assertLessEqual(heads * nr * nr * 2, roomy.scratch(n, splits, sms))
 
     def test_large_card(self):
         self.assertIn(8, roomy.head_choices(4300, 8, 188, 6))
         self.assertEqual(roomy.head_choices(16500, 8, 188, 1)[0], 2)
-        # One head already fills the index range at 3072 x 3072.
+        # One head already exceeds the usual scratch at 3072 x 3072.
         self.assertEqual(roomy.head_choices(37000, 8, 188, 1), [])
         self.assertEqual(roomy.scratch(37000, 8, 188), 0)
+
+    def test_larger_groups(self):
+        for n, heads in ((4300, []), (9400, []), (25800, [4, 3]), (26200, [4, 3, 2]), (37064, [2]), (38400, [2]), (38401, [])):
+            self.assertEqual(roomy.larger(n, 8, 188), heads, n)
+
+    def test_offsets_do_not_wrap(self):
+        def s32(x):
+            return (x + 2**31) % 2**32 - 2**31
+
+        for n in (*range(8000, 39000, 128), 25800, 37064):
+            nr = (n + 127) // 128 * 128
+            for heads in roomy.larger(n, 8, 188):
+                for lane, row, col in ((heads - 1, nr - 1, nr - 1), (1, 0, 0), (heads - 1, nr - 64, 63)):
+                    want = (lane * nr + row) * nr + col
+                    # dq_tiles._dq: signed products. ada/build.py: an unsigned head product and signed rows.
+                    self.assertEqual(s32(s32(lane * nr) * nr) + s32(row * nr) + col, want)
+                    tile, inner = divmod(row, 64)
+                    self.assertEqual(lane * nr * nr % 2**32 + s32(tile * 64 * nr) + s32(inner * nr) + col, want)
+
+    def test_index_guard(self):
+        launched = []
+        kernel = MagicMock()
+        kernel.__getitem__.side_effect = lambda grid: lambda *a, **kw: launched.append(grid)
+        fake = MagicMock(jit=lambda fn: fn, cdiv=lambda a, b: -(-a // b))
+        name = "rs_moss.ada.dq_tiles"
+        with patch.dict("sys.modules", {"triton": fake, "triton.language": fake.language}):
+            sys.modules.pop(name, None)
+            tiles = importlib.import_module(name)
+            sys.modules.pop(name)
+        k = torch.empty((1, 24, 1, 128), device="meta")
+        with patch.object(tiles, "_dq", kernel):
+            for n, heads, valid in ((37064, 2, True), (37064, 3, False), (25800, 4, True), (25800, 6, False),
+                                    (26752, 4, True), (26753, 4, False), (46400, 1, False)):
+                nr = (n + 127) // 128 * 128
+                ds = torch.empty((heads, nr, nr), device="meta", dtype=torch.bfloat16)
+                with nullcontext() if valid else self.assertRaises(ValueError):
+                    tiles.run(ds, k, None, n, nr, 0, 8, (4, 4, 0))
+        self.assertEqual(launched, [(580, 2), (404, 4), (418, 4)])
+
+    def test_larger_groups_never_move_activations(self):
+        host = roomy.host_budget(512) << 20
+        used = Counter()
+        for n in (25800, 26200, 37064, 37300):
+            one = ((n + 127) // 128 * 128) ** 2 * 2
+            for tenth in range(440, 800):
+                budget = tenth * GiB // 10 - roomy.scratch(n, 8, 188)
+                decision = layout(n, budget, host)
+                room = roomy.has_room(n, 8, 188, budget, host, decision)
+                used[n, room] += 1
+                if room:
+                    self.assertIsNotNone(decision)
+                    self.assertEqual(layout(n, budget - one, host), decision)
+            self.assertGreater(used[n, True], used[n, False])
+        self.assertTrue(roomy.has_room(37064, 8, 188, 57 * GiB, host, layout(37064, 57 * GiB, host)))
+        self.assertFalse(roomy.has_room(37064, 8, 188, 50 * GiB, host, layout(37064, 50 * GiB, host)))
+        self.assertFalse(roomy.has_room(9400, 8, 188, 80 * GiB, host, (7, 0)))
 
     def test_everything_stays_in_vram_below_3k(self):
         # 80 GiB free after the model and the weight copies.
@@ -48,12 +106,12 @@ class HeadTests(unittest.TestCase):
         self.assertIsNotNone(layout(37000, 80 * GiB, 32 * GiB))
         self.assertIsNone(layout(37000, 80 * GiB, 13 * GiB))
 
-    def tune(self, timings, broken=()):
+    def tune(self, timings, broken=(), n=4300, default=6, large=False):
         clock = [0.0]
         good = [torch.ones(2, dtype=torch.bfloat16)] * 3
 
         def make(heads):
-            heads = heads or 6
+            heads = heads or default
 
             def run(*inputs):
                 clock[0] += timings[heads]
@@ -80,18 +138,64 @@ class HeadTests(unittest.TestCase):
         with (patch.object(torch.cuda, "Event", Event),
               patch("rs_moss.preflight.probe", lambda k, n, m, compare_variants: compare_variants((), good)),
               patch.dict("sys.modules", {"triton": SimpleNamespace(), "triton.errors": SimpleNamespace(TritonError=KeyError)})):
-            return roomy.tune(kernel, 4300, make, 188, hits), hits
+            return roomy.tune(kernel, n, make, 188, hits, large), hits
 
     def test_fastest_identical_group_wins(self):
         choices = roomy.head_choices(4300, 8, 188, 6)
         slow = dict.fromkeys(choices, 10.0)
         fast = choices[0]
-        self.assertEqual(self.tune({6: 9.0, **slow})[0], 6)
-        self.assertEqual(self.tune({6: 9.0, **slow, fast: 5.0})[0], fast)
-        self.assertEqual(self.tune({6: 9.0, **slow, fast: 8.9})[0], 6)
+        self.assertEqual(self.tune({6: 9.0, **slow})[0], (6, 6))
+        self.assertEqual(self.tune({6: 9.0, **slow, fast: 5.0})[0], (fast, fast))
+        self.assertEqual(self.tune({6: 9.0, **slow, fast: 8.9})[0], (6, 6))
         chosen, hits = self.tune({6: 9.0, **slow, fast: 5.0}, broken=(fast,))
-        self.assertEqual(chosen, 6)
+        self.assertEqual(chosen, (6, 6))
         self.assertIn(f"skipped_heads{fast}_4300", hits)
+
+    def test_larger_group_must_win_and_match(self):
+        def tune(timings, **kw):
+            return self.tune(timings, n=25800, default=1, large=True, **kw)[0]
+
+        self.assertEqual(tune({1: 9.0, 2: 8.0, 3: 7.9, 4: 7.0}), (2, 4))
+        self.assertEqual(tune({1: 9.0, 2: 8.0, 3: 7.9, 4: 7.9}), (2, 2))
+        self.assertEqual(tune({1: 9.0, 2: 8.0, 3: 7.9, 4: 7.0}, broken=(4,)), (2, 2))
+        self.assertEqual(tune({1: 9.0, 2: 9.0, 3: 7.0, 4: 9.0}), (1, 3))
+        self.assertEqual(tune({1: 9.0, 2: 8.0, 3: 7.0, 4: 6.0}, broken=(1, 2)), (1, 1))
+        # Without room only the usual groups are timed.
+        self.assertEqual(self.tune({1: 9.0, 2: 8.0}, n=25800, default=1)[0], (2, 2))
+        self.assertEqual(self.tune({1: 9.0}, n=37064, default=1)[0], (1, 1))
+        self.assertEqual(self.tune({1: 9.0, 2: 8.0}, n=37064, default=1, large=True)[0], (1, 2))
+
+    def test_failed_larger_group_gives_way(self):
+        room, seen, hits = [True], [], Counter()
+
+        def probe(runner, n, measure):
+            seen.append(runner.heads)
+            if runner.heads in bad:
+                raise bad[runner.heads]
+
+        def check(failures):
+            bad.clear()
+            bad.update(failures)
+            seen.clear()
+            runner = roomy.group(lambda heads: SimpleNamespace(heads=heads), (1, 2), lambda: room[0])
+            roomy.verify(runner, 37064, False, probe=probe, hits=hits)
+            return runner
+
+        bad = {}
+        with patch.dict("sys.modules", {"triton": SimpleNamespace(), "triton.errors": SimpleNamespace(TritonError=KeyError)}):
+            runner = check({})
+            self.assertEqual((runner.heads, seen, runner.stale()), (2, [2], False))
+            room[0] = False
+            self.assertTrue(runner.stale())
+            for error in (Unsupported("bits"), KeyError("compile"), torch.cuda.OutOfMemoryError("memory")):
+                runner = check({2: error})
+                self.assertEqual((runner.heads, seen, runner.stale()), (1, [2, 1], False))
+                self.assertEqual(hits["ds_heads_37064"], 1)
+            with self.assertRaises(Unsupported):
+                check({2: Unsupported("bits"), 1: Unsupported("bits")})
+            # A device fault must stop the run.
+            with self.assertRaises(RuntimeError):
+                check({2: RuntimeError("fault")})
 
 
 class WeightTests(unittest.TestCase):

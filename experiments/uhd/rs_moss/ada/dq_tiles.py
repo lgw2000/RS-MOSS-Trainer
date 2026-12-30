@@ -71,12 +71,17 @@ def _dq(
     )
 
 
+def indexable(heads, nr):
+    """_dq offsets DS by lane * nr * nr, then row * nr, then cols. Each is a separate int32 pointer add."""
+    return nr * nr < 2**31 and (heads - 1) * nr * nr < 2**31
+
+
 def run(ds, k, y, n, nr, h, splits, cfg):
     u, w, s = cfg
     t = triton.cdiv(n, 64)
     heads = ds.size(0)
     if not (0 <= h < h + heads <= 24 and ds.shape == (heads, nr, nr)
-            and ds.numel() < 2**31 and t >= splits > 0):
+            and indexable(heads, nr) and t >= splits > 0):
         raise ValueError("invalid head group, scratch size or partition count")
     _dq[(t, heads)](
         ds,

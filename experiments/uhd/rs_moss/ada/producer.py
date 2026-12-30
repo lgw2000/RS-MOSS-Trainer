@@ -12,6 +12,10 @@ from .layout import head_group, streamable
 
 
 class Producer(Waves):
+    # roomy.group sets these: the group within the usual scratch, and whether to verify it now.
+    usual = None
+    stale = staticmethod(bool)
+
     def __init__(self, kernel, n, heads=None):
         self.__dict__.update(kernel.__dict__)
         sms = torch.cuda.get_device_properties(self.device).multi_processor_count

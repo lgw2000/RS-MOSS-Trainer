@@ -121,6 +121,35 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(probe.call_count, 2)
             self.assertEqual(self.hits["probe_oom_32414"], 2)
 
+    def test_stale_runner_is_verified_again(self):
+        from rs_moss import training
+
+        self.base.device = torch.device("cuda", 0)
+        self.base.valid_operand = lambda *_: True
+        q = SimpleNamespace(device=self.base.device, ndim=4, is_cuda=True,
+                            shape=(1,24,37064,128), size=lambda i: (1,24,37064,128)[i])
+        plain, room = SimpleNamespace(), [True]
+        large = SimpleNamespace(stale=lambda: not room[0])
+
+        def qualify(kernel, n, variant, choices, hits):
+            hits[f"checks_{n}"] = 2
+            return large if room[0] else plain
+
+        with (patch.object(training, "select", return_value=self.base),
+              patch.object(training, "qualify", side_effect=qualify) as probe,
+              patch.object(torch, "are_deterministic_algorithms_enabled", return_value=True),
+              patch.object(torch, "_fused_sdp_choice", return_value=torch.nn.attention.SDPBackend.FLASH_ATTENTION.value),
+              patch.object(torch.autograd.Function, "apply", return_value="split"),
+              patch.object(torch.cuda, "mem_get_info", return_value=(1<<30,4<<30)),
+              patch.object(torch.cuda, "memory_allocated", return_value=0),
+              patch.object(torch.cuda, "memory_reserved", return_value=0),
+              patch.object(torch.cuda, "get_per_process_memory_fraction", return_value=1.0)):
+            sdpa = training.make_sdpa(self.hits)
+            for available, count in ((True, 1), (True, 1), (False, 2), (False, 2), (True, 2)):
+                room[0] = available
+                self.assertEqual(sdpa(q,q,q), "split")
+                self.assertEqual(probe.call_count, count)
+
     def test_runtime_fault_propagates(self):
         with patch.object(routing, "probe", side_effect=RuntimeError("device fault")) as run:
             with self.assertRaisesRegex(RuntimeError, "device fault"):

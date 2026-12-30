@@ -8,10 +8,12 @@ from statistics import median
 import torch
 
 from ..budget import MiB
-from .layout import streamable
+from .layout import layout, streamable
 
 MIN_VRAM = 40 << 30
 SCRATCH = 2560 * MiB
+# Two heads at 3072 x 3072 and four at 2560 x 2560. Used only while the activation layout stays the same.
+LARGE = 5632 * MiB
 WIDTHS = (1, 2, 3, 4, 6, 8, 12)
 
 
@@ -50,7 +52,7 @@ def _copy(source, device):
     return out
 
 
-def head_choices(n, splits, sms, default):
+def head_choices(n, splits, sms, default, *, above=0, limit=SCRATCH):
     """Head groups that should leave fewer SMs idle than the default, most promising first."""
     if not streamable(n, splits):
         return []
@@ -59,7 +61,8 @@ def head_choices(n, splits, sms, default):
     def waves(heads):
         return (tiles * heads + sms - 1) // sms / heads
 
-    fits = [h for h in WIDTHS if h * nr * nr < 2**31 and h * nr * nr * 2 <= SCRATCH]
+    # Same bound as dq_tiles.indexable, which cannot be imported without Triton.
+    fits = [h for h in WIDTHS if (h - 1) * nr * nr < 2**31 and above < h * nr * nr * 2 <= limit]
     better = [h for h in fits if h != default and waves(h) < waves(default)]
     return sorted(better, key=lambda h: (waves(h), h))[:3]
 
@@ -70,8 +73,54 @@ def scratch(n, splits, sms):
     return SCRATCH if head_choices(n, splits, sms, 1) or head_choices(n, splits, sms, 2) else 0
 
 
-def tune(kernel, n, make, sms, hits):
-    """Time the promising head groups on this card. Reject any that is not bit-identical."""
+def larger(n, splits, sms):
+    """Head groups beyond the usual scratch."""
+    return head_choices(n, splits, sms, 1, above=SCRATCH, limit=LARGE)
+
+
+def has_room(n, splits, sms, budget, host, decision):
+    """Whether the larger groups fit without moving one more activation to RAM.
+
+    The budget already excludes scratch(). Reserve only what they need on top of the usual group.
+    """
+    heads = max(larger(n, splits, sms), default=0)
+    if not heads or decision is None:
+        return False
+    one = ((n + 127) // 128 * 128) ** 2 * 2
+    # Without its own reserve, the usual group is at least one head within the layout's margin.
+    more = heads * one - (scratch(n, splits, sms) or one)
+    return layout(n, budget - more, host) == decision
+
+
+def group(make, choice, room):
+    """Build the best runner. A later step without room must verify and use the usual group."""
+    usual, best = choice
+    runner = make(best)
+    runner.usual = usual
+    runner.stale = lambda: runner.heads != usual and not room()
+    return runner
+
+
+def verify(runner, n, measure, *, probe, hits, **kw):
+    """Check a runner at this exact length. A larger group that fails gives way to the usual one."""
+    from triton.errors import TritonError
+
+    from ..policy import Unsupported
+
+    if getattr(runner, "usual", None) not in (None, runner.heads):
+        try:
+            return probe(runner, n, measure, **kw)
+        except (Unsupported, TritonError, torch.cuda.OutOfMemoryError) as exc:
+            hits[f"skipped_heads{runner.heads}_{n}"] = str(exc)[:180]
+        runner.heads = hits[f"ds_heads_{n}"] = runner.usual
+    return probe(runner, n, measure, **kw)
+
+
+def tune(kernel, n, make, sms, hits, large=False):
+    """Time the promising head groups on this card. Reject any that is not bit-identical.
+
+    Returns the best group within the usual scratch, then the best of all.
+    """
     from triton.errors import TritonError
 
     from ..policy import Unsupported
@@ -79,13 +128,15 @@ def tune(kernel, n, make, sms, hits):
 
     default = make(None)
     choices = head_choices(n, kernel.splits, sms, default.heads)
-    if not choices:
-        return default.heads
+    extra = larger(n, kernel.splits, sms) if large else []
+    if not choices and not extra:
+        return default.heads, default.heads
 
     def compare(inputs, ref):
         begin, end = (torch.cuda.Event(enable_timing=True) for _ in range(2))
-        best, best_ms = default.heads, None
-        for heads in (default.heads, *choices):
+        usual = best = default.heads
+        best_ms = None
+        for heads in (default.heads, *choices, *extra):
             times = []
             try:
                 runner = make(heads)
@@ -103,12 +154,15 @@ def tune(kernel, n, make, sms, hits):
                 continue
             ms = median(times)
             hits[f"heads{heads}_ms_{n}"] = ms
-            if best_ms is None or ms < 0.98 * best_ms:
+            # A larger group must beat a measured usual one.
+            if (heads not in extra) if best_ms is None else (ms < 0.98 * best_ms):
                 best, best_ms = heads, ms
-        return best
+            if heads not in extra:
+                usual = best
+        return usual, best
 
     try:
         return probe(kernel, n, False, compare_variants=compare)
     except torch.cuda.OutOfMemoryError as exc:
         hits[f"skipped_heads_{n}"] = str(exc)[:180]
-        return default.heads
+        return default.heads, default.heads
