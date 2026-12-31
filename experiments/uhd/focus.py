@@ -1,14 +1,15 @@
 """Mark skin that shows faint lines such as veins, for train.py --focus.
 
 Reads the pictures only, never captions. Writes a new folder with one mask per chosen picture (grey: skin,
-white: the lines on it), focus.json, scores.tsv for every picture and sheet.jpg to check by eye. The rule
-is a guess: warm walls, gold and pale clothes can pass for skin, compression noise and shading for lines.
+white: the lines on it), focus.json, scores.tsv for every picture and sheet.jpg to check by eye. Both are
+guesses: tight pale clothes can pass for skin, and a line that only darkens the skin is not found.
 Look at the sheet first. To drop a picture, delete its line in focus.json. To correct one, repaint its mask.
 
     python focus.py /training/A --out $MOSS_RUNS/focus
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 import json
 import math
 import multiprocessing
@@ -19,35 +20,92 @@ import sys
 
 import cv2
 import numpy as np
+import torch
 from PIL import Image, ImageColor, ImageDraw
 
-from check_detail import fit, lines
+from check_detail import fit
 from rs_moss.focus import GREY
+from rs_moss.skin import Skin, weights
 
 SMALL = 8  # Masks are stored at 1/8 of the training size.
 SIDE = 420
-WIDE = 25  # A line is marked this wide, so that it fills the 16 pixel latents it runs through.
-MOST = .3  # At most this share of the skin is marked as lines, the longest and deepest first.
+WIDE = 13  # A line is marked this wide at half size, so that it fills the 16 pixel latents it runs through.
+MOST = .3  # At most this share of the skin is marked as lines, the longest and clearest first.
 
 
-def skin(picture, alpha=None):
-    """[H, W] of bools: light, slightly coloured and between pink and orange. Small spots are dropped, small holes filled."""
-    x = cv2.GaussianBlur(picture, (0, 0), 3).astype(np.float32)
-    top = x.max(-1)
-    spread = top - x.min(-1)
-    share = spread / np.maximum(top, 1)
-    hue = 60 * (x[..., 1] - x[..., 2]) / np.maximum(spread, 1e-3)  # Of colours with red on top.
-    found = (x[..., 0] >= top - 1e-3) & (top > 150) & (share > .06) & (share < .5) & (hue > -12) & (hue < 42)
-    if alpha is not None:
-        found &= alpha > 127
-    found = cv2.morphologyEx(found.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
-    found = cv2.morphologyEx(found, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
-    for value, least in ((1, .002), (0, .004)):  # Spots, then holes such as highlights.
-        _, label, stats, _ = cv2.connectedComponentsWithStats((found == value).astype(np.uint8), connectivity=4)
-        few = stats[:, cv2.CC_STAT_AREA] < least * found.size
-        few[0] = False
-        found[few[label]] = 1 - value
-    return found > 0
+def inside(x, on, sigma):
+    """x blurred with only the pixels that are on."""
+    share = cv2.GaussianBlur(on, (0, 0), sigma)
+    return cv2.GaussianBlur(x * on[..., None], (0, 0), sigma) / np.maximum(share, 1e-3)[..., None]
+
+
+def bars(sigma=1.4, long=3, turns=10):
+    """Filters for a thin line in every direction."""
+    reach = int(np.ceil(3 * long * sigma))
+    y, x = np.mgrid[-reach:reach + 1, -reach:reach + 1].astype(np.float32)
+    out = []
+    for angle in np.arange(turns) * np.pi / turns:
+        along, across = x * np.cos(angle) + y * np.sin(angle), y * np.cos(angle) - x * np.sin(angle)
+        k = (1 - across ** 2 / sigma ** 2) * np.exp(-across ** 2 / 2 / sigma ** 2 - along ** 2 / 2 / (long * sigma) ** 2)
+        k -= k.mean()
+        out.append(k / np.abs(k).sum() * 2)
+    return out
+
+
+def veins(picture, marked, high=5.5, low=3.5, shortest=40):
+    """(lines, how clear they are) in a picture at half its training size: bluer or pinker than the skin beside them.
+
+    Shading and folds change the colour of skin along one direction, which is measured in the picture and left
+    out. White highlights and wet streaks lighten red and green together, veins at most one of them.
+    Clear means: times the usual noise of this skin.
+    """
+    x, grow = picture.astype(np.float32), np.ones((13, 13), np.uint8)
+    on = cv2.erode(marked.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
+    for near, far in ((.7, 3), (2, 8)):  # Outlines, straps and tattoos: whatever differs much from its surroundings.
+        strong = (np.abs(inside(x, on, near) - inside(x, on, far)).max(-1) > 14) & (on > 0)
+        on *= 1 - cv2.dilate(strong.astype(np.uint8), grow)
+    clear, wider = np.zeros(marked.shape, np.float32), None
+    for scale in (4, 2, 1):  # 4 is only there to compare with.
+        size = marked.shape[1] // scale, marked.shape[0] // scale
+        y, part = (cv2.resize(v, size, interpolation=cv2.INTER_AREA) for v in (x, on))
+        part = (part > .99).astype(np.float32)
+        core = cv2.erode(part, np.ones((5, 5), np.uint8)) > 0
+        if core.sum() < 500:
+            wider = None if scale > 2 else wider
+            continue
+        ground = inside(y, part, 12)
+        fine = (y - ground) * part[..., None]
+        soft = (ground - inside(y, part, 40))[core]  # Too wide for veins, which would pass for shading if there are many.
+        shading = np.linalg.eigh(soft.T @ soft / len(soft) + GREYISH)[1][:, -1]
+        blue = np.array((-.5, -.5, 1))
+        blue -= shading * (shading @ blue)
+        red, green, fine = fine[..., 0], fine[..., 1], (fine @ (blue / np.linalg.norm(blue))).astype(np.float32)
+        red = np.where(y[..., 0] > 250, green, red)  # Red that is full already cannot get lighter.
+        most, least, lit = np.full(fine.shape, -np.inf, np.float32), np.full(fine.shape, np.inf, np.float32), np.zeros(fine.shape, np.float32)
+        for bar in BARS:
+            got, r, g = (cv2.filter2D(v, -1, bar, borderType=cv2.BORDER_CONSTANT) for v in (fine, red, green))
+            lit = np.where(got > most, np.minimum(r, g), lit)
+            most, least = np.maximum(most, got), np.minimum(least, got)
+        middle = np.median(most[core])
+        noise = max(.15, 1.4826 * np.median(np.abs(most[core] - middle)))
+        beside = cv2.dilate(-least, np.ones((9, 9), np.uint8))  # Beside a drop of sweat is a weaker line of the other sign.
+        before, wider = wider, most
+        if before is None:
+            continue
+        # A bend in the shading grows with the width it is measured over. A line does not.
+        line = core & (most > .8 * beside) & (lit < .25 * most) & (cv2.resize(before, size, interpolation=cv2.INTER_LINEAR) < BEND * most)
+        got = np.where(line, (most - middle) / noise, 0).astype(np.float32)
+        clear = np.maximum(clear, cv2.resize(got, marked.shape[::-1], interpolation=cv2.INTER_LINEAR))
+    count, label, box, _ = cv2.connectedComponentsWithStats((clear > low).astype(np.uint8), connectivity=8)
+    seeds = np.bincount(label.ravel(), (clear > high).ravel(), count)
+    keep = (seeds >= shortest / 2) & (np.hypot(box[:, cv2.CC_STAT_WIDTH], box[:, cv2.CC_STAT_HEIGHT]) >= shortest)
+    keep[0] = False
+    return keep[label], clear
+
+
+BARS = bars()
+BEND = 1.5
+GREYISH = np.full((3, 3), .3, np.float32)  # Without any shading, take it for grey.
 
 
 def strongest(core, depth, within):
@@ -71,15 +129,24 @@ def strongest(core, depth, within):
     return best
 
 
+def ready(path):
+    """In every worker: the network that finds skin."""
+    global FINDER
+    cv2.setNumThreads(1)
+    torch.set_num_threads(1)
+    FINDER = Skin(path)
+
+
 def look(job):
     """One picture at its training size: (skin share, lines per 1,000 pixels of skin, marked lines per skin, mask, view), or the error."""
     path, resolution, colour = job
     Image.MAX_IMAGE_PIXELS = None
-    cv2.setNumThreads(1)
     try:
         with Image.open(path) as image:
             image = image.convert("RGBA")
         _, size = fit(image.size, resolution)
+        if min(size) < 64:
+            raise ValueError(f"너무 작음 ({image.width}x{image.height})")
         alpha = np.asarray(image.getchannel("A").resize(size, Image.BILINEAR))
         flat = Image.new("RGBA", image.size, colour)
         flat.alpha_composite(image)
@@ -88,13 +155,20 @@ def look(job):
         del flat
     except (OSError, SyntaxError, ValueError) as exc:  # Pillow raises SyntaxError for a damaged PNG.
         return str(exc) or repr(exc)
-    marked = skin(picture, alpha)
-    height, width = marked.shape
-    _, core, depth = lines(picture, [(0, 0, width, height)])
-    core &= marked
-    veins = strongest(core, depth, marked)
+    height, width = picture.shape[:2]
+    half = width // 2, height // 2
+    small = cv2.resize(picture, half, interpolation=cv2.INTER_AREA)
+    marked = cv2.resize(FINDER(picture), half, interpolation=cv2.INTER_LINEAR) > 0
+    marked &= cv2.resize(alpha, half, interpolation=cv2.INTER_AREA) > 127
+    core, clear = veins(small, marked)
+    lined = strongest(core, clear, marked)
+    share, found = float(marked.mean()), 1000 * float(core.sum()) / max(1, int(marked.sum()))
+    painted = float(lined.sum()) / max(1, int(marked.sum()))
+    mask = Image.fromarray(np.where(lined, np.uint8(255), np.uint8(GREY) * marked)).resize(
+        (max(1, width // SMALL), max(1, height // SMALL)), Image.BOX)
+    marked, lined = (cv2.resize(v.astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST) > 0 for v in (marked, lined))
     # The whole picture with its skin, the part with the most marked lines in full size, and the same part with the marks.
-    dense = cv2.boxFilter(veins.astype(np.float32), -1, (SIDE, SIDE), normalize=False, borderType=cv2.BORDER_CONSTANT)
+    dense = cv2.boxFilter(lined.astype(np.float32), -1, (SIDE, SIDE), normalize=False, borderType=cv2.BORDER_CONSTANT)
     y, x = np.unravel_index(int(dense.argmax()), dense.shape)
     top, left = (int(np.clip(v - SIDE // 2, 0, max(0, n - SIDE))) for v, n in ((y, height), (x, width)))
     shown = picture.copy()
@@ -102,12 +176,11 @@ def look(job):
     whole, view = Image.fromarray(shown), Image.new("RGB", (3 * SIDE + 12, SIDE), "white")
     whole.thumbnail((SIDE, SIDE))
     view.paste(whole, (0, 0))
-    part, on = picture[top:top + SIDE, left:left + SIDE], veins[top:top + SIDE, left:left + SIDE]
+    part, on = picture[top:top + SIDE, left:left + SIDE], lined[top:top + SIDE, left:left + SIDE]
     view.paste(Image.fromarray(part), (SIDE + 6, 0))
     rim = on & (cv2.erode(on.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0)
     view.paste(Image.fromarray(np.where(rim[..., None], np.uint8((0, 70, 255)), part)), (2 * SIDE + 12, 0))
-    mask = Image.fromarray(np.where(veins, np.uint8(255), np.uint8(GREY) * marked)).resize((max(1, width // SMALL), max(1, height // SMALL)), Image.BOX)
-    return float(marked.mean()), 1000 * float(core.sum()) / max(1, int(marked.sum())), float(veins.sum()) / max(1, int(marked.sum())), mask, view
+    return share, found, painted, mask, view
 
 
 def sheet(rows, views, path):
@@ -137,10 +210,11 @@ def main(argv=None):
     p.add_argument("--out", type=Path, required=True, help="A new folder")
     p.add_argument("--only", metavar="RULE", help="Only paths this regular expression matches")
     p.add_argument("--resolution", type=int, default=3072, help="Judge the pictures at this training area (default 3072)")
-    p.add_argument("--least-lines", type=float, default=20, metavar="N", help="Line pixels per 1,000 pixels of skin (default 20)")
+    p.add_argument("--least-lines", type=float, default=3, metavar="N", help="Line pixels per 1,000 pixels of skin (default 3)")
     p.add_argument("--least-skin", type=float, default=.03, metavar="SHARE", help="Share of the picture that is skin (default 0.03)")
     p.add_argument("--background", default="white")
     p.add_argument("--workers", type=int)
+    p.add_argument("--dinov3", type=Path, help="The weights that find skin, if they cannot be downloaded")
     a = p.parse_args(argv)
     try:
         ImageColor.getrgb(a.background)
@@ -165,13 +239,19 @@ def main(argv=None):
             pass
     # Each worker also holds about 100 bytes per training pixel for the filters.
     mean = max(sizes, default=0) + 100 / prefetch.PIXEL * a.resolution ** 2
-    workers = a.workers or prefetch.plan(mean)[0]
+    workers = max(1, a.workers or prefetch.plan(mean)[0])
+    try:
+        finder = weights(a.dinov3)
+    except (OSError, ValueError) as exc:
+        p.error(f"--dinov3: {exc}")
     views = a.out / "views"
     views.mkdir(parents=True)
     rows, broken = [], []
-    with ProcessPoolExecutor(max(1, workers), multiprocessing.get_context("spawn")) as pool:
-        jobs = ((str(f), a.resolution, a.background) for f in paths)
-        for number, (f, got) in enumerate(zip(paths, pool.map(look, jobs)), 1):
+    jobs = ((str(f), a.resolution, a.background) for f in paths)
+    if workers == 1:
+        ready(finder)
+    with (nullcontext() if workers == 1 else ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), ready, (finder,))) as pool:
+        for number, (f, got) in enumerate(zip(paths, (pool.map if pool else map)(look, jobs)), 1):
             if isinstance(got, str):
                 broken.append((f, got))
                 continue
