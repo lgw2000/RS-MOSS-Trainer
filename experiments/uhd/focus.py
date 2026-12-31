@@ -1,9 +1,9 @@
 """Mark skin that shows faint lines such as veins, for train.py --focus.
 
-Reads the pictures only, never captions. Writes a new folder with one grey mask per chosen picture,
-focus.json, scores.tsv for every picture and sheet.jpg to check by eye. The rule is a guess from colours:
-warm walls, gold and pale clothes can pass for skin. Look at the sheet first. To drop a picture, delete its
-line in focus.json. To correct one, repaint its mask.
+Reads the pictures only, never captions. Writes a new folder with one mask per chosen picture (grey: skin,
+white: the lines on it), focus.json, scores.tsv for every picture and sheet.jpg to check by eye. The rule
+is a guess: warm walls, gold and pale clothes can pass for skin, compression noise and shading for lines.
+Look at the sheet first. To drop a picture, delete its line in focus.json. To correct one, repaint its mask.
 
     python focus.py /training/A --out $MOSS_RUNS/focus
 """
@@ -22,9 +22,12 @@ import numpy as np
 from PIL import Image, ImageColor, ImageDraw
 
 from check_detail import fit, lines
+from rs_moss.focus import GREY
 
 SMALL = 8  # Masks are stored at 1/8 of the training size.
 SIDE = 420
+WIDE = 25  # A line is marked this wide, so that it fills the 16 pixel latents it runs through.
+MOST = .3  # At most this share of the skin is marked as lines, the longest and deepest first.
 
 
 def skin(picture, alpha=None):
@@ -47,8 +50,29 @@ def skin(picture, alpha=None):
     return found > 0
 
 
+def strongest(core, depth, within):
+    """The lines with the largest sum of depth, widened, as many as fit into MOST of the skin. Of the last one, its deepest part."""
+    count, label = cv2.connectedComponents(core.astype(np.uint8), connectivity=8)
+    y, x = np.nonzero(core)
+    line, deep = label[y, x], depth[y, x]
+    total = np.bincount(line, deep, count)
+    order = np.lexsort((-deep, line, -total[line]))
+    brush = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (WIDE, WIDE))
+    best, low, high = np.zeros(core.shape, bool), 0, len(order)
+    while low < high:
+        middle = (low + high + 1) // 2
+        first = np.zeros(core.shape, np.uint8)
+        first[y[order[:middle]], x[order[:middle]]] = 1
+        wide = (cv2.dilate(first, brush) > 0) & within
+        if wide.sum() <= MOST * within.sum():
+            best, low = wide, middle
+        else:
+            high = middle - 1
+    return best
+
+
 def look(job):
-    """One picture at its training size: (skin share, lines per 1,000 pixels of skin, mask, view), or the error."""
+    """One picture at its training size: (skin share, lines per 1,000 pixels of skin, marked lines per skin, mask, view), or the error."""
     path, resolution, colour = job
     Image.MAX_IMAGE_PIXELS = None
     cv2.setNumThreads(1)
@@ -66,28 +90,32 @@ def look(job):
         return str(exc) or repr(exc)
     marked = skin(picture, alpha)
     height, width = marked.shape
-    _, core, _ = lines(picture, [(0, 0, width, height)])
+    _, core, depth = lines(picture, [(0, 0, width, height)])
     core &= marked
-    # The part with the most lines, uncut in size, beside the whole picture with its mark.
-    dense = cv2.boxFilter(core.astype(np.float32), -1, (SIDE, SIDE), normalize=False, borderType=cv2.BORDER_CONSTANT)
+    veins = strongest(core, depth, marked)
+    # The whole picture with its skin, the part with the most marked lines in full size, and the same part with the marks.
+    dense = cv2.boxFilter(veins.astype(np.float32), -1, (SIDE, SIDE), normalize=False, borderType=cv2.BORDER_CONSTANT)
     y, x = np.unravel_index(int(dense.argmax()), dense.shape)
     top, left = (int(np.clip(v - SIDE // 2, 0, max(0, n - SIDE))) for v, n in ((y, height), (x, width)))
     shown = picture.copy()
     shown[~marked] = shown[~marked] // 4 + 190
-    whole, view = Image.fromarray(shown), Image.new("RGB", (2 * SIDE + 6, SIDE), "white")
+    whole, view = Image.fromarray(shown), Image.new("RGB", (3 * SIDE + 12, SIDE), "white")
     whole.thumbnail((SIDE, SIDE))
     view.paste(whole, (0, 0))
-    view.paste(Image.fromarray(picture[top:top + SIDE, left:left + SIDE]), (SIDE + 6, 0))
-    mask = Image.fromarray(marked.astype(np.uint8) * 255).resize((max(1, width // SMALL), max(1, height // SMALL)), Image.BOX)
-    return float(marked.mean()), 1000 * float(core.sum()) / max(1, int(marked.sum())), mask, view
+    part, on = picture[top:top + SIDE, left:left + SIDE], veins[top:top + SIDE, left:left + SIDE]
+    view.paste(Image.fromarray(part), (SIDE + 6, 0))
+    rim = on & (cv2.erode(on.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0)
+    view.paste(Image.fromarray(np.where(rim[..., None], np.uint8((0, 70, 255)), part)), (2 * SIDE + 12, 0))
+    mask = Image.fromarray(np.where(veins, np.uint8(255), np.uint8(GREY) * marked)).resize((max(1, width // SMALL), max(1, height // SMALL)), Image.BOX)
+    return float(marked.mean()), 1000 * float(core.sum()) / max(1, int(marked.sum())), float(veins.sum()) / max(1, int(marked.sum())), mask, view
 
 
 def sheet(rows, views, path):
     """The best, the worst chosen, and the best left out, so that both limits can be judged."""
-    page = Image.new("RGB", (2 * (2 * SIDE + 20), (len(rows) + 1) // 2 * (SIDE + 22)), "white")
+    page = Image.new("RGB", (2 * (3 * SIDE + 30), (len(rows) + 1) // 2 * (SIDE + 22)), "white")
     pen = ImageDraw.Draw(page)
     for k, row in enumerate(rows):
-        x, y = k % 2 * (2 * SIDE + 20), k // 2 * (SIDE + 22)
+        x, y = k % 2 * (3 * SIDE + 30), k // 2 * (SIDE + 22)
         with Image.open(views / f"{row['number']:05d}.jpg") as view:
             page.paste(view, (x, y + 16))
         pen.text((x, y + 2), f"{row['number']}  {'O' if row['chosen'] else 'X'}  lines {row['lines']:.1f}  skin {row['skin']:.0%}", fill="black")
@@ -147,9 +175,9 @@ def main(argv=None):
             if isinstance(got, str):
                 broken.append((f, got))
                 continue
-            share, found, mask, view = got
+            share, found, line, mask, view = got
             chosen = share >= a.least_skin and found >= a.least_lines
-            rows.append(dict(path=str(f), number=number, skin=share, lines=found, chosen=chosen))
+            rows.append(dict(path=str(f), number=number, skin=share, lines=found, marked=line, chosen=chosen))
             view.save(views / f"{number:05d}.jpg", quality=90)
             if chosen:
                 mask.save(a.out / f"{number:05d}.png")
@@ -162,15 +190,13 @@ def main(argv=None):
     rows.sort(key=lambda r: -r["lines"])
     taken, left = [r for r in rows if r["chosen"]], [r for r in rows if not r["chosen"]]
     (a.out / "focus.json").write_text(json.dumps({r["path"]: f"{r['number']:05d}.png" for r in taken}, indent=1, ensure_ascii=False))
-    (a.out / "scores.tsv").write_text("number\tchosen\tlines\tskin\tpath\n" + "".join(
-        f"{r['number']}\t{'O' if r['chosen'] else 'X'}\t{r['lines']:.1f}\t{r['skin']:.3f}\t{r['path']}\n" for r in rows))
+    (a.out / "scores.tsv").write_text("number\tchosen\tlines\tskin\tmarked\tpath\n" + "".join(
+        f"{r['number']}\t{'O' if r['chosen'] else 'X'}\t{r['lines']:.1f}\t{r['skin']:.3f}\t{r['marked']:.3f}\t{r['path']}\n" for r in rows))
     sheet(spread(taken, 16) + left[:8], views, a.out / "sheet.jpg")
     print(f"이미지 {len(rows)}장 중 {len(taken)}장에 표시했습니다. 표시한 그림에서 피부는 평균 "
           f"{sum(r['skin'] for r in taken) / max(1, len(taken)):.0%}입니다.")
-    for weight in (2, 3, 4):
-        share = sum(weight * r["skin"] / (1 + (weight - 1) * r["skin"]) for r in taken) / max(1, len(taken))
-        print(f"  {weight}배로 세면 표시한 그림의 학습량 중 피부 몫은 약 {share:.0%}")
-    print(f"눈으로 확인할 그림: {a.out / 'sheet.jpg'} (O 표시함, X 표시 안 함. 왼쪽은 찾은 피부, 오른쪽은 줄이지 않은 일부)")
+    print(f"피부 중 핏줄로 표시한 자리는 평균 {sum(r['marked'] for r in taken) / max(1, len(taken)):.0%}입니다(상한 {MOST:.0%}).")
+    print(f"눈으로 확인할 그림: {a.out / 'sheet.jpg'} (O 표시함, X 표시 안 함. 왼쪽부터 찾은 피부, 줄이지 않은 일부, 같은 곳에서 핏줄로 표시한 자리)")
     return 0
 
 

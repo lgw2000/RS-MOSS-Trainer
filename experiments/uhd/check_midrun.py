@@ -452,7 +452,7 @@ num_repeats = 1
                 if marked is not None:
                     grey = ((batch["images"][0] + 1) / 2 * torch.tensor([.299, .587, .114])[:, None, None]).sum(0)
                     grey = grey.unfold(0, 16, 16).unfold(1, 16, 16).mean((2, 3))
-                    if marked.shape != grey.shape or (marked - grey).abs().max() > .05:
+                    if marked.shape != (2, *grey.shape) or ((128 * marked[0] + 127 * marked[1]) / 255 - grey).abs().max() > .05:
                         raise RuntimeError("the mask belongs to another picture")
                 return super().process_batch(batch, *args, **kwargs)
 
@@ -465,7 +465,7 @@ num_repeats = 1
             state = str(sorted(full.glob("*-state"))[0])
             again, _ = self.run_training("focus_again", *extra, "--focus", str(folder), "--resume", state)
             self.assertEqual(self.weights(again / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
-            for name, bad in (("focus_none", []), ("focus_two", ["--focus", str(folder), "--focus-weight", "2"])):
+            for name, bad in (("focus_none", []), ("focus_two", ["--focus", str(folder), "--focus-lines", "4"])):
                 with self.assertRaises(ValueError):
                     self.run_training(name, *extra, *bad, "--resume", state)
         (folder / "focus.json").write_text(json.dumps({"/moved/0.png": "0.png"}))

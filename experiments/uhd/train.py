@@ -73,7 +73,8 @@ def options(argv=None):
                         "ends. It never changes inside a round. Changes results.")
     p.add_argument("--focus", type=Path, metavar="FOLDER",
                    help="Masks from focus.py. Errors inside them count more. Other pictures are not affected. Changes results.")
-    p.add_argument("--focus-weight", type=float, default=3.0, metavar="W", help="How often errors inside a mask count (default 3)")
+    p.add_argument("--focus-weight", type=float, default=3.0, metavar="W", help="How often errors count where a mask is grey: skin (default 3)")
+    p.add_argument("--focus-lines", type=float, default=5.0, metavar="W", help="And where it is white: the veins on it (default 5)")
     p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL",
                    help="Only at noise levels below this, such as 0.8 to leave out those that hide faint lines (default 1, all of them)")
     p.add_argument("--background", metavar="COLOUR",
@@ -95,8 +96,9 @@ def options(argv=None):
         p.error("--schedule-rounds needs --schedule")
     if a.lr_fall_rounds and not (a.schedule and a.lr_fall_rounds < a.schedule_rounds * a.epochs):
         p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs, and needs --schedule")
-    if a.focus and (a.crop or not a.focus_weight > 0 or not 0 < a.focus_below <= 1 or a.focus_weight == float("inf")):
-        p.error("--focus needs a positive --focus-weight, --focus-below above 0 and at most 1, and no --crop")
+    if a.focus and (a.crop or not 0 < min(a.focus_weight, a.focus_lines) <= max(a.focus_weight, a.focus_lines) < float("inf")
+                    or not 0 < a.focus_below <= 1):
+        p.error("--focus needs positive --focus-weight and --focus-lines, --focus-below above 0 and at most 1, and no --crop")
     if a.schedule_group:
         from rs_moss.schedule import grouping
         try:
@@ -398,7 +400,7 @@ def main():
 
     if a.focus:
         from rs_moss.focus import Focus
-        focus = Focus(a.focus, a.focus_weight, a.focus_below)
+        focus = Focus(a.focus, a.focus_weight, a.focus_lines, a.focus_below)
 
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None

@@ -45,6 +45,7 @@ def parser():
     p.add_argument("--lr-fall-rounds", type=int, default=0, metavar="N", help="See train.py --help. 0 keeps the rate constant")
     p.add_argument("--focus", metavar="FOLDER", help="Masks from focus.py. Off by default")
     p.add_argument("--focus-weight", type=float, default=3.0, metavar="W")
+    p.add_argument("--focus-lines", type=float, default=5.0, metavar="W")
     p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
@@ -102,8 +103,8 @@ def options(argv=None, runs=None):
         p.error(f"--schedule-group: {exc}")
     if not 0 <= a.lr_fall_rounds < a.schedule_rounds * a.epochs:
         p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs")
-    if not 0 < a.focus_weight < float("inf") or not 0 < a.focus_below <= 1:
-        p.error("--focus-weight must be positive, and --focus-below above 0 and at most 1")
+    if not all(0 < w < float("inf") for w in (a.focus_weight, a.focus_lines)) or not 0 < a.focus_below <= 1:
+        p.error("--focus-weight and --focus-lines must be positive, and --focus-below above 0 and at most 1")
     if a.focus:
         try:
             read_masks(a.focus)
@@ -134,7 +135,7 @@ def order(a):
 
 
 def focus(a):
-    return ["--focus-weight", str(a.focus_weight), "--focus-below", str(a.focus_below)]
+    return ["--focus-weight", str(a.focus_weight), "--focus-lines", str(a.focus_lines), "--focus-below", str(a.focus_below)]
 
 
 def device(gpu):
@@ -304,7 +305,7 @@ def check(a, gpu, models, runs):
     if a.focus and not (marked := len({str(i["path"]) for i in images} & read_masks(a.focus).keys())):
         stop.append(f"--focus 폴더에 이 이미지들의 마스크가 없습니다: {a.focus}")
     elif a.focus:
-        warn.append(f"이미지 {marked}장의 표시된 자리에서 오차를 {a.focus_weight:g}배로 셉니다" + (f" (노이즈 {a.focus_below:g} 미만에서만)" if a.focus_below < 1 else ""))
+        warn.append(f"이미지 {marked}장의 피부 표시에서 오차를 {a.focus_weight:g}배, 핏줄 표시에서 {a.focus_lines:g}배로 셉니다" + (f" (노이즈 {a.focus_below:g} 미만에서만)" if a.focus_below < 1 else ""))
     if a.schedule_by == "size" and len(arranged(a, images, "size").groups) == 1:
         warn.append("이미지가 한 묶음입니다. 스킨마다 나누려면 폴더를 나누거나 --schedule-group으로 파일 이름의 스킨 부분을 지정하세요")
     room = defaultdict(float)

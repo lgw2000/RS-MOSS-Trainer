@@ -29,32 +29,35 @@ class FocusTests(unittest.TestCase):
 
     def test_shares(self):
         mask = np.zeros((40, 80), np.uint8)
-        mask[:, 40:] = 255
+        mask[:, 40:] = 128
+        mask[20:, 40:] = 255
         got = shares(Image.fromarray(mask), (660, 330), (640, 320))  # Ten pixels cut on the left, five on top.
-        self.assertEqual(got.shape, (20, 40))
-        self.assertEqual((got[:, :19].max(), got[:, 21:].min()), (0, 1))
-        self.assertAlmostEqual(got.mean().item(), .5, delta=.01)
+        self.assertEqual(got.shape, (2, 20, 40))
+        self.assertEqual((got[0, :, :19].max(), got[0, :, 21:].min()), (0, 1))
+        self.assertEqual((got[1, :9].max(), got[1, 11:, 21:].min()), (0, 1))
+        self.assertAlmostEqual(got[0].mean().item(), .5, delta=.01)
+        self.assertAlmostEqual(got[1].mean().item(), .25, delta=.01)
         with self.assertRaises(ValueError):
             shares(Image.fromarray(mask), (330, 660), (320, 640))
 
     def test_weights(self):
-        focus = Focus(self.folder(), 3, .8)
-        weighting, marked = torch.ones(1, 1, 1, 1), torch.tensor([[0., 1.], [.5, 0.]])
+        focus = Focus(self.folder(), 3, 5, .8)
+        weighting, marked = torch.ones(1, 1, 1, 1), torch.tensor([[[0., 1.], [.5, 1.]], [[0., 0.], [0., 1.]]])
         self.assertIs(focus.apply(weighting, torch.tensor([500.]), {}), weighting)
         self.assertIs(focus.apply(weighting, torch.tensor([800.]), {"focus": marked}), weighting)
         for before in (weighting, None):
             got = focus.apply(before, torch.tensor([799.]), {"focus": marked})
-            self.assertEqual(got.tolist(), [[[[1, 3], [2, 1]]]])
-        self.assertEqual(Focus(self.root / "masks", 3, 1).apply(None, torch.tensor([1000.]), {"focus": marked}).max(), 3)
-        self.assertNotEqual(focus.text, Focus(self.root / "masks", 2, .8).text)
+            self.assertEqual(got.tolist(), [[[[1, 3], [2, 5]]]])
+        self.assertEqual(Focus(self.root / "masks", 3, 5, 1).apply(None, torch.tensor([1000.]), {"focus": marked}).max(), 5)
+        self.assertNotEqual(focus.text, Focus(self.root / "masks", 3, 4, .8).text)
         Image.new("L", (40, 30), 9).save(self.root / "masks" / "1.png")
-        self.assertNotEqual(focus.text, Focus(self.root / "masks", 3, .8).text)
+        self.assertNotEqual(focus.text, Focus(self.root / "masks", 3, 5, .8).text)
 
     def test_small_masks_and_early_refusal(self):
         for size in ((330, 215), (255, 400), (480, 319), (208, 199)):
             shares(Image.new("L", (size[0] // 8, size[1] // 8)), size, tuple(v - v % 16 for v in size))
         info = SimpleNamespace(absolute_path="/d/a.png", resized_size=(640, 480), bucket_reso=(640, 480))
-        focus, group = Focus(self.folder(), 3, .8), SimpleNamespace(datasets=[SimpleNamespace(image_data={"a": info})])
+        focus, group = Focus(self.folder(), 3, 5, .8), SimpleNamespace(datasets=[SimpleNamespace(image_data={"a": info})])
         with patch("builtins.print"):
             focus.bind(group)
             info.resized_size = info.bucket_reso = (640, 640)
@@ -70,6 +73,20 @@ class FocusTests(unittest.TestCase):
         (self.root / "masks" / "focus.json").write_text("{}")
         with self.assertRaises(ValueError):
             read(self.root / "masks")
+
+    def test_strongest(self):
+        within, core, depth = np.ones((400, 400), bool), np.zeros((400, 400), bool), np.zeros((400, 400), np.float32)
+        self.assertFalse(maker.strongest(core, depth, within).any())
+        core[50], core[300, 100:140] = True, True
+        depth[50], depth[300, 100:140] = 1, 5
+        self.assertEqual(maker.strongest(core, depth, within)[[50, 300], [200, 120]].tolist(), [True, True])
+        core[::20], core[:, 200] = True, True  # One net that is larger than MOST: its deepest part, not nothing.
+        depth[core] = 1
+        depth[100, 100:200] = 9
+        got = maker.strongest(core, depth, within)
+        self.assertTrue(got[100, 100:200].all())
+        self.assertTrue(.9 * maker.MOST < got.mean() <= maker.MOST)
+        self.assertFalse(maker.strongest(core, depth, ~within).any())
 
     def test_maker(self):
         pictures = self.root / "a"
@@ -91,8 +108,11 @@ class FocusTests(unittest.TestCase):
         masks = read(self.root / "out")
         self.assertEqual([Path(p).name for p in masks], ["veins.png"])
         got = np.asarray(Image.open(*masks.values()))
-        self.assertAlmostEqual((got > 127).mean(), 500 * 400 / (700 * 600), delta=.02)
-        self.assertTrue(got[40, 37] == 255 and got[3, 3] == 0)
+        self.assertAlmostEqual((got > 100).mean(), 500 * 400 / (700 * 600), delta=.02)
+        self.assertEqual((got[3, 3], got[14, 60]), (0, 128))  # Outside, and on skin above the lines.
+        lined = (got[50] > 200).astype(int)
+        self.assertGreaterEqual((np.diff(lined) == 1).sum(), 5)  # Separate lines, as many as MOST allows.
+        self.assertTrue(.2 < (got > 200).sum() / (got > 100).sum() < maker.MOST + .01)
         self.assertTrue((self.root / "out" / "sheet.jpg").is_file())
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             maker.main([str(pictures), "--out", str(self.root / "out")])
