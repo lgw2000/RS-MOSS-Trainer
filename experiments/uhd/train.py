@@ -74,8 +74,8 @@ def options(argv=None):
     p.add_argument("--focus", type=Path, metavar="FOLDER",
                    help="Masks from focus.py. Errors inside them count more. Other pictures are not affected. Changes results.")
     p.add_argument("--focus-weight", type=float, default=3.0, metavar="W", help="How often errors inside a mask count (default 3)")
-    p.add_argument("--focus-below", type=float, default=0.8, metavar="LEVEL",
-                   help="Only at noise levels below this, where faint lines are still visible (default 0.8, 1 for all)")
+    p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL",
+                   help="Only at noise levels below this, such as 0.8 to leave out those that hide faint lines (default 1, all of them)")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)

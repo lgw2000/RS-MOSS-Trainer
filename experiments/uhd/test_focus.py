@@ -45,6 +45,7 @@ class FocusTests(unittest.TestCase):
         for before in (weighting, None):
             got = focus.apply(before, torch.tensor([799.]), {"focus": marked})
             self.assertEqual(got.tolist(), [[[[1, 3], [2, 1]]]])
+        self.assertEqual(Focus(self.root / "masks", 3, 1).apply(None, torch.tensor([1000.]), {"focus": marked}).max(), 3)
         self.assertNotEqual(focus.text, Focus(self.root / "masks", 2, .8).text)
         Image.new("L", (40, 30), 9).save(self.root / "masks" / "1.png")
         self.assertNotEqual(focus.text, Focus(self.root / "masks", 3, .8).text)

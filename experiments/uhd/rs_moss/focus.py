@@ -91,7 +91,7 @@ class Focus:
     def apply(self, weighting, timesteps, batch):
         """The loss weights of this step. The same object where nothing is marked."""
         marked = batch.get("focus")
-        if marked is None or float(timesteps.max()) >= 1000 * self.below:
+        if marked is None or self.below < 1 and float(timesteps.max()) >= 1000 * self.below:
             return weighting
         extra = 1 + (self.weight - 1) * marked.to(timesteps.device, torch.float32)[None, None]
         return extra if weighting is None else weighting * extra
