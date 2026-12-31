@@ -91,17 +91,20 @@ class ScheduleTests(unittest.TestCase):
             got = plan.phases(epoch, order)
             self.assertEqual(sorted(got), sorted(once))
             sizes = [plan.entry(epoch, i) for i in got]
-            self.assertEqual([(k, len(list(g))) for k, g in groupby(sizes)][::2], [(0, 188), (0, 187), (0, 188), (0, 187)])
+            parts = [(k, len(list(g))) for k, g in groupby(sizes)]
+            self.assertEqual([k for k, _ in parts], [0, 1] * 4)
+            self.assertTrue(all(n in ((187, 188), (62, 63))[k] for k, n in parts))
+            self.assertEqual([a[1] + b[1] for a, b in zip(parts[::2], parts[1::2])], [250] * 4)
             self.assertEqual(sizes.count(1), 250)
             self.assertEqual(sizes[-1], 1)
             for e in (0, 1):
                 self.assertEqual([i for i in got if plan.entry(epoch, i) == e], [i for i in once if plan.entry(epoch, i) == e])
         plan.rounds = 5000  # More rounds than images.
         self.assertEqual(sorted(plan.phases(0, order)), sorted(order))
-        self.assertIn("in 4 rounds", Plan("2560:3,3072:1", 1, 42, rounds=4).text)
+        self.assertIn("in 4 even rounds", Plan("2560:3,3072:1", 1, 42, rounds=4).text)
 
-    def by_size(self, images, text="2560:3,3072:1", epochs=4, group=r"^(\w+?)_"):
-        plan = Plan(text, epochs, 42, "size", group)
+    def by_size(self, images, text="2560:3,3072:1", epochs=4, group=r"^(\w+?)_", rounds=1):
+        plan = Plan(text, epochs, 42, "size", group, rounds)
         plan.arrange(images)
         return plan
 
@@ -154,6 +157,52 @@ class ScheduleTests(unittest.TestCase):
                     ["--schedule", "512", "--schedule-by", "size", "--schedule-group", "("]):
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 train.options([*FILES, *bad])
+
+    def test_rounds_serve_every_skin_alike(self):
+        # 40 skins of 50 images, 10 of 150, one of 23 and one image trained 10 times.
+        images = {f"/d/s{s}_{k}.png": (1, (k + 9, 9)) for s in range(50) for k in range(50 if s < 40 else 150)}
+        images |= {f"/d/odd_{k}.png": (1, (9, 9)) for k in range(23)} | {"/d/one_0.png": (10, (9, 9))}
+        plan = self.by_size(images, epochs=2, rounds=10)
+        skin = lambda i: plan.items[i][0][3:].split("_")[0]
+        for epoch in range(2):
+            order = list(range(len(plan)))
+            random.Random(epoch).shuffle(order)
+            got = plan.phases(epoch, order)
+            self.assertEqual(sorted(got), sorted(order))
+            ends = plan.ends(epoch)
+            self.assertEqual((len(ends), ends[-1]), (10, len(plan)))
+            for a, b in zip([0, *ends], ends):
+                part = got[a:b]
+                sizes = [plan.entry(epoch, i) for i in part]
+                self.assertEqual(sizes, sorted(sizes))  # One pass through the phases.
+                each, large = Counter(map(skin, part)), Counter(skin(i) for i in part if plan.entry(epoch, i))
+                for s in range(50):
+                    self.assertEqual(each[f"s{s}"], 5 if s < 40 else 15)
+                    self.assertIn(large[f"s{s}"], (1, 2) if s < 40 else (3, 4))
+                self.assertIn(each["odd"], (2, 3))
+                self.assertEqual(each["one"], 1)
+            steps = [sum(plan.entry(epoch, i) for i in got[a:b]) for a, b in zip([0, *ends], ends)]
+            self.assertLessEqual(max(steps) - min(steps), 2)  # The rounds as a whole are alike too.
+            self.assertLessEqual(max(b - a for a, b in zip([0, *ends], ends)) - len(plan) // 10, 1)
+            random.Random(9).shuffle(order)
+            self.assertNotEqual(plan.phases(epoch, order), got)
+            self.assertEqual(plan.ends(epoch), ends)
+
+    def test_rates_fall_between_rounds(self):
+        images = {f"/d/s{s}_{k}.png": (1, (k + 9, 9)) for s in range(7) for k in range(50)}
+        plan = self.by_size(images, epochs=1, rounds=10)
+        self.assertEqual(plan.rates(3), [(1, 245), (.75, 280), (.5, 315), (.25, 350)])
+        self.assertEqual([f for f, _ in plan.rates(9)], [k / 10 for k in range(10, 0, -1)])
+        plan.epochs = 2
+        self.assertEqual(plan.rates(3), [(1, 595), (.75, 630), (.5, 665), (.25, 700)])
+        few = self.by_size({f"/d/a_{k}.png": (1, (9, 9)) for k in range(3)}, epochs=1, rounds=8)
+        ends = [end for _, end in few.rates(7)]
+        self.assertEqual((ends[-1], ends), (3, sorted(set(ends))))
+        for bad in (["--lr-fall-rounds", "1"], ["--schedule", "512", "--lr-fall-rounds", "1"],
+                    ["--schedule", "512", "--schedule-rounds", "4", "--lr-fall-rounds", "4"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                train.options([*FILES, *bad])
+        train.options([*FILES, "--schedule", "512", "--schedule-rounds", "2", "--epochs", "2", "--lr-fall-rounds", "3"])
 
     def test_uneven_shares(self):
         # Shares hold in every epoch, and images take turns long before a 100 epoch cycle ends.

@@ -22,6 +22,7 @@ import sys
 import tomllib
 
 from rs_moss import prefetch
+from rs_moss.focus import read as read_masks
 from rs_moss.schedule import Plan, grouping, parse
 
 ROOT = Path(__file__).resolve().parent
@@ -41,6 +42,10 @@ def parser():
     p.add_argument("--schedule-by", choices=("turn", "size"), default="turn", help="See train.py --help")
     p.add_argument("--schedule-group", metavar="RULE")
     p.add_argument("--schedule-rounds", type=int, default=1, metavar="N")
+    p.add_argument("--lr-fall-rounds", type=int, default=0, metavar="N", help="See train.py --help. 0 keeps the rate constant")
+    p.add_argument("--focus", metavar="FOLDER", help="Masks from focus.py. Off by default")
+    p.add_argument("--focus-weight", type=float, default=3.0, metavar="W")
+    p.add_argument("--focus-below", type=float, default=0.8, metavar="LEVEL")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
@@ -95,6 +100,15 @@ def options(argv=None, runs=None):
         grouping(a.schedule_group)
     except (OSError, ValueError) as exc:
         p.error(f"--schedule-group: {exc}")
+    if not 0 <= a.lr_fall_rounds < a.schedule_rounds * a.epochs:
+        p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs")
+    if not 0 < a.focus_weight < float("inf") or not 0 < a.focus_below <= 1:
+        p.error("--focus-weight must be positive, and --focus-below above 0 and at most 1")
+    if a.focus:
+        try:
+            read_masks(a.focus)
+        except (OSError, ValueError) as exc:
+            p.error(f"--focus: {exc}")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
     if min(a.rank, a.epochs, a.schedule_rounds, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
@@ -114,7 +128,13 @@ def choices(a):
 
 def order(a):
     return ["--schedule-by", a.schedule_by, *(["--schedule-group", a.schedule_group] if a.schedule_group else []),
-            *(["--schedule-rounds", str(a.schedule_rounds)] if a.schedule_rounds > 1 else [])]
+            *(["--schedule-rounds", str(a.schedule_rounds)] if a.schedule_rounds > 1 else []),
+            *(["--lr-fall-rounds", str(a.lr_fall_rounds)] if a.lr_fall_rounds else []),
+            *(["--focus", str(Path(a.focus).resolve()), *focus(a)] if a.focus else [])]
+
+
+def focus(a):
+    return ["--focus-weight", str(a.focus_weight), "--focus-below", str(a.focus_below)]
 
 
 def device(gpu):
@@ -281,6 +301,10 @@ def check(a, gpu, models, runs):
     except ValueError as exc:
         stop.append(str(exc))
         return stop, warn, images
+    if a.focus and not (marked := len({str(i["path"]) for i in images} & read_masks(a.focus).keys())):
+        stop.append(f"--focus 폴더에 이 이미지들의 마스크가 없습니다: {a.focus}")
+    elif a.focus:
+        warn.append(f"이미지 {marked}장의 표시된 자리에서 오차를 {a.focus_weight:g}배로 셉니다 (노이즈 {a.focus_below:g} 미만)")
     if a.schedule_by == "size" and len(arranged(a, images, "size").groups) == 1:
         warn.append("이미지가 한 묶음입니다. 스킨마다 나누려면 폴더를 나누거나 --schedule-group으로 파일 이름의 스킨 부분을 지정하세요")
     room = defaultdict(float)
@@ -295,14 +319,19 @@ def check(a, gpu, models, runs):
     return stop, warn, images
 
 
-def sample(images, top, folder, count=4):
-    """Copy a few images that reach the largest resolution, over the range of aspect ratios."""
+def sample(images, top, folder, count=4, masks=None):
+    """Copy a few images that reach the largest resolution, over the range of aspect ratios, with one --focus mask."""
     big = [i for i in images if math.prod(i["size"]) >= top**2]
     if len(big) < count:
         big = sorted(images, key=lambda i: -math.prod(i["size"]))[:count]
     big.sort(key=lambda i: (i["size"][0] / i["size"][1], str(i["path"])))
     count = min(count, len(big))
     chosen = [big[(2 * k + 1) * len(big) // (2 * count)] for k in range(count)]
+    masks = {k: v for k, v in (masks or {}).items() if k in {str(i["path"]) for i in images}}
+    if masks and not any(str(i["path"]) in masks for i in chosen):
+        least = min(range(count), key=lambda k: math.prod(chosen[k]["size"]))  # Keep those that reach the resolution.
+        chosen[least] = max((i for i in images if str(i["path"]) in masks), key=lambda i: math.prod(i["size"]))
+    copied = {}
     groups = defaultdict(list)
     for i in chosen:
         groups[i["subset"]].append(i)
@@ -319,11 +348,16 @@ def sample(images, top, folder, count=4):
         for i in group:
             for source in filter(Path.is_file, (i["path"], i["caption"])):
                 shutil.copyfile(source, home / source.name)
+            if str(i["path"]) in masks:
+                copied[str(home / i["path"].name)] = masks[str(i["path"])]
         keep = {k: v for k, v in group[0]["settings"].items()
                 if k not in block and k not in other}
         lines += ["[[datasets.subsets]]", f"image_dir = {json.dumps(str(home), ensure_ascii=False)}", "num_repeats = 1",
                   *(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in keep.items())]
     (folder / "custom.toml").write_text("\n".join(lines) + "\n")
+    if copied:
+        (folder / "focus").mkdir()
+        (folder / "focus" / "focus.json").write_text(json.dumps({k: str(v.resolve()) for k, v in copied.items()}, ensure_ascii=False))
     return count
 
 
@@ -399,6 +433,10 @@ class Bench:
         plan = ",".join(f"{size}:1" for size, _ in self.a.entries)
         flags = [*flags, "--schedule", plan, "--schedule-by", self.a.schedule_by, "--schedule-rounds", str(self.a.schedule_rounds),
                  "--epochs", "2", "--noise-levels", self.a.noise_levels]
+        if fall := min(self.a.lr_fall_rounds, 2 * self.a.schedule_rounds - 1):
+            flags += ["--lr-fall-rounds", str(fall)]
+        if (self.work / "focus").is_dir():
+            flags += ["--focus", str(self.work / "focus"), *focus(self.a)]
         every, total = max(1, self.count // 2), 2 * self.count
         folder, error = self.run("save", mode, [*flags, "--save-every-steps", str(every)])
         if error:
@@ -460,7 +498,7 @@ def training(a, runs, mode, flags, seconds):
 
 
 def defaults(a):
-    return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+    return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, lr_fall_rounds=a.lr_fall_rounds, focus=a.focus or "없음", rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
                 background=a.background or "없음", seed=a.seed)
 
 
@@ -529,7 +567,7 @@ def main(argv=None):
     rows, _, _ = needs(a, images)
     work = runs / f"tune{datetime.now():%m%d%H%M%S}"
     work.mkdir()
-    count = sample(images, max(size for size, _ in a.entries), work)
+    count = sample(images, max(size for size, _ in a.entries), work, masks=read_masks(a.focus) if a.focus else None)
     areas = [math.prod(i["size"]) for i in images]
     bench = Bench(a, gpu, work, count, max(areas), sum(areas) / len(areas))
     candidates = bench.candidates()

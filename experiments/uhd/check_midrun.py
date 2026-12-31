@@ -396,6 +396,82 @@ num_repeats = 1
             with self.assertRaises(ValueError):
                 self.run_training("skins_other", *extra[:2], "--resume", str(full / "moss_lora-step00000015-state"), epochs=3)
 
+    def rates(self, name, *extra, **kw):
+        """Run, and list the learning rate of every optimizer step."""
+        seen, step = [], torch.optim.AdamW.step
+
+        def record(optimizer, *args, **kwargs):
+            seen.append(optimizer.param_groups[0]["lr"])
+            return step(optimizer, *args, **kwargs)
+
+        with patch.object(torch.optim.AdamW, "step", record):
+            return *self.run_training(name, *extra, **kw), seen
+
+    def test_lr_fall(self):
+        extra = "--schedule", "256:3,320:1", "--schedule-rounds", "3", "--save-every-steps", "10"
+        flat, flat_log, rates = self.rates("lr_flat", *extra, epochs=2)
+        self.assertEqual(set(rates), {.05})
+        fall = *extra, "--lr-fall-rounds", "3"
+        full, log, rates = self.rates("lr_fall", *fall, epochs=2)
+        self.assertEqual(log, flat_log)
+        self.assertNotEqual(self.weights(full / "moss_lora.safetensors"), self.weights(flat / "moss_lora.safetensors"))
+        from rs_moss.schedule import Plan
+        plan = Plan("256:3,320:1", 2, 42, rounds=3)
+        plan.arrange({str(i): (REPEATS, (9, 9)) for i in range(IMAGES)})
+        steps, ends = zip(*plan.rates(3))
+        self.assertEqual(steps, (1, .75, .5, .25))
+        self.assertEqual(rates, [.05 * f for f, a, b in zip(steps, (0, *ends), ends) for _ in range(a, b)])
+        # The first state comes from the run at a constant rate: the fall may be decided on the way.
+        for source, step in ((flat, 10), (full, 20)):
+            again, rest, seen = self.rates(f"lr_again{step}", *fall, "--resume", str(source / f"moss_lora-step{step:08d}-state"), epochs=2)
+            self.assertEqual((rest, seen), (log[step:], rates[step:]))
+            self.assertEqual(self.weights(again / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
+        # A falling run that goes on for another epoch returns to the full rate, from its first step.
+        state = str(full / "moss_lora-step00000020-state")
+        self.assertEqual(self.rates("lr_longer", *fall, "--resume", state, epochs=3)[2][0], .05)
+
+    def test_focus(self):
+        """Every item carries its own mask, flipped and resized like its picture, also after a resume."""
+        import moss_image_train_network as mt
+
+        folder = self.root / "focus"
+        folder.mkdir()
+        table = {}
+        for i in range(0, IMAGES, 2):  # The mask is the picture itself, so that a mix-up shows.
+            source = self.root / "images" / f"{i}.png"
+            with Image.open(source) as image:
+                image.convert("L").save(folder / f"{i}.png")
+            table[str(source)] = f"{i}.png"
+        (folder / "focus.json").write_text(json.dumps(table))
+        seen, toy = [], mt.MossImageNetworkTrainer
+
+        class Watch(toy):
+            def process_batch(self, batch, *args, **kwargs):
+                marked = batch.get("focus")
+                seen.append(marked is not None)
+                if marked is not None:
+                    grey = ((batch["images"][0] + 1) / 2 * torch.tensor([.299, .587, .114])[:, None, None]).sum(0)
+                    grey = grey.unfold(0, 16, 16).unfold(1, 16, 16).mean((2, 3))
+                    if marked.shape != grey.shape or (marked - grey).abs().max() > .05:
+                        raise RuntimeError("the mask belongs to another picture")
+                return super().process_batch(batch, *args, **kwargs)
+
+        extra = "--schedule", "256:3,320:1", "--save-every-steps", "5"
+        plain, log = self.run_training("focus_off", *extra)
+        with patch.object(mt, "MossImageNetworkTrainer", Watch):
+            full, got = self.run_training("focus_on", *extra, "--focus", str(folder))
+            self.assertEqual(got, log)
+            self.assertEqual((len(seen), sum(seen)), (3 * IMAGES * REPEATS, 3 * REPEATS * len(table)))
+            state = str(sorted(full.glob("*-state"))[0])
+            again, _ = self.run_training("focus_again", *extra, "--focus", str(folder), "--resume", state)
+            self.assertEqual(self.weights(again / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
+            for name, bad in (("focus_none", []), ("focus_two", ["--focus", str(folder), "--focus-weight", "2"])):
+                with self.assertRaises(ValueError):
+                    self.run_training(name, *extra, *bad, "--resume", state)
+        (folder / "focus.json").write_text(json.dumps({"/moved/0.png": "0.png"}))
+        with self.assertRaises(ValueError):
+            self.run_training("focus_moved", *extra, "--focus", str(folder))
+
     def test_tune_sample(self):
         """sd-scripts accepts the small dataset that tune.py writes, and buckets it like the full one."""
         import tomllib

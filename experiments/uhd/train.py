@@ -68,6 +68,14 @@ def options(argv=None):
                    help="With --schedule-by size: the part of a file name shared by one group, or of the whole path if it has a slash. Or a .json file with {path: group}. Default: its folder.")
     p.add_argument("--schedule-rounds", type=positive, default=1, metavar="N",
                    help="Go through the phases N times per epoch, with the same images at the same resolutions. Changes results.")
+    p.add_argument("--lr-fall-rounds", type=positive, metavar="N",
+                   help="Lower the learning rate in N equal steps over the last N of all --schedule-rounds, reaching 0 when training "
+                        "ends. It never changes inside a round. Changes results.")
+    p.add_argument("--focus", type=Path, metavar="FOLDER",
+                   help="Masks from focus.py. Errors inside them count more. Other pictures are not affected. Changes results.")
+    p.add_argument("--focus-weight", type=float, default=3.0, metavar="W", help="How often errors inside a mask count (default 3)")
+    p.add_argument("--focus-below", type=float, default=0.8, metavar="LEVEL",
+                   help="Only at noise levels below this, where faint lines are still visible (default 0.8, 1 for all)")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -85,6 +93,10 @@ def options(argv=None):
         p.error("--schedule-group needs --schedule-by size, which needs --schedule")
     if a.schedule_rounds > 1 and not a.schedule:
         p.error("--schedule-rounds needs --schedule")
+    if a.lr_fall_rounds and not (a.schedule and a.lr_fall_rounds < a.schedule_rounds * a.epochs):
+        p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs, and needs --schedule")
+    if a.focus and (a.crop or not a.focus_weight > 0 or not 0 < a.focus_below <= 1 or a.focus_weight == float("inf")):
+        p.error("--focus needs a positive --focus-weight, --focus-below above 0 and at most 1, and no --crop")
     if a.schedule_group:
         from rs_moss.schedule import grouping
         try:
@@ -372,7 +384,7 @@ def main():
     from rs_moss.alpha_export import AlphaExportMixin
 
     snapshots = midrun.Snapshots(a.output, args.output_name)
-    windows = plan = None
+    windows = plan = focus = None
     if a.schedule:
         from rs_moss import schedule
         plan = schedule.Plan(a.schedule, a.epochs, a.seed, a.schedule_by, a.schedule_group, a.schedule_rounds)
@@ -383,6 +395,10 @@ def main():
     if a.crop:
         from rs_moss.window import Windows
         windows = Windows(a.crop, a.crop_rate)
+
+    if a.focus:
+        from rs_moss.focus import Focus
+        focus = Focus(a.focus, a.focus_weight, a.focus_below)
 
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None
@@ -397,12 +413,23 @@ def main():
                 windows.batch = batch
             return super().process_batch(batch, *rest, **kw)
 
+        def get_noise_pred_and_target(self, args, accelerator, noise_scheduler, latents, batch, *rest, **kw):
+            predicted, target, timesteps, weighting = super().get_noise_pred_and_target(
+                args, accelerator, noise_scheduler, latents, batch, *rest, **kw)
+            if focus is not None:
+                weighting = focus.apply(weighting, timesteps, batch)
+            return predicted, target, timesteps, weighting
+
         def update_metadata(self, metadata, args):
             super().update_metadata(metadata, args)
             if a.crop:
                 metadata.update(ss_moss_crop=a.crop, ss_moss_crop_rate=a.crop_rate)
             if plan is not None:
                 metadata["ss_moss_schedule"] = plan.text
+            if a.lr_fall_rounds:
+                metadata["ss_moss_lr_fall_rounds"] = a.lr_fall_rounds
+            if focus is not None:
+                metadata["ss_moss_focus"] = focus.text
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -418,6 +445,14 @@ def main():
                 raise ValueError("Validation datasets are unsupported in this profile")
             if plan is not None:
                 plan.bind(train_dataset_group)
+            if a.lr_fall_rounds:
+                # 'factor:until_step,...,factor after the last step'
+                rates = plan.rates(a.lr_fall_rounds)
+                args.lr_scheduler = "piecewise_constant"
+                args.lr_scheduler_args = ["step_rules='" + ",".join(f"{f!r}:{end}" for f, end in rates) + ",0'"]
+                print("--lr-fall-rounds: " + ", ".join(f"{a.lr * f:.3g} to step {end}" for f, end in rates), flush=True)
+            if focus is not None:
+                focus.bind(train_dataset_group)
             if resumed_steps:
                 # Inside an epoch, its own shuffle has already happened as well.
                 restore_epoch_order(train_dataset_group, completed + bool(inside))
@@ -435,6 +470,12 @@ def main():
                         raise ValueError("Expected matching optimizer schedule and saved step")
                     if int(self._metadata["ss_num_batches_per_epoch"]) * completed + inside != resumed_steps:
                         raise ValueError("Batch count changed since the saved state")
+                    # The state brings the rate of its own plan. Later rounds may fall now, or no longer.
+                    rates = accelerator._schedulers[0].scheduler
+                    if any(base != a.lr for base in rates.base_lrs):
+                        raise ValueError(f"The saved run used --lr {rates.base_lrs[0]:g}, not {a.lr:g}. Resume with the same rate")
+                    for group, base, factor in zip(rates.optimizer.param_groups, rates.base_lrs, rates.lr_lambdas):
+                        group["lr"] = base * factor(rates.last_epoch)
 
                 def record_position(models, weights, output_dir):
                     record_cumulative_step(resumed_steps, output_dir)
@@ -502,7 +543,9 @@ def main():
             background.install(stack, a.background)
         from rs_moss import prefetch
         prefetch.install(stack, a.background)
-        samplers = stack.enter_context(midrun.tracked(position, plan, completed))
+        samplers = stack.enter_context(midrun.tracked(position, plan, completed, None if focus is None else focus.text))
+        if focus is not None:
+            focus.install(stack)
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))

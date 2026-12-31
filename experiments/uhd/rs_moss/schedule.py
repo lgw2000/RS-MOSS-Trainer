@@ -9,12 +9,17 @@ times at 2560 and once at 3072.
 originals of each group. A group is a folder, or what --schedule-group matches in the file
 names of one folder. A pattern with a slash is matched against whole paths instead, across folders.
 It can also be a .json file that lists the group of every path, for names without a clear rule.
+
+--schedule-rounds N goes through the phases N times per epoch. Every round takes the same number of
+images from each group, at every resolution as evenly as whole images allow. --lr-fall-rounds M then
+lowers the learning rate between rounds, never inside one, so that no group is trained at a lower rate.
 """
 from collections import Counter
 import copy
 from fractions import Fraction
 import hashlib
-from itertools import groupby
+from heapq import heapify, heappop, heapreplace
+from itertools import accumulate, groupby
 import json
 import math
 from pathlib import Path
@@ -120,8 +125,8 @@ class Plan:
             name = hashlib.sha256(Path(group).read_bytes()).hexdigest()[:16] if (group or "").endswith(".json") else group
             self.text += f" by size in {name or 'folders'}"
         if rounds > 1:
-            self.text += f" in {rounds} rounds"
-        self.tables = {}
+            self.text += f" in {rounds} even rounds"
+        self.tables, self.turns = {}, {}
         self.items = []
         self.found = None
 
@@ -151,7 +156,7 @@ class Plan:
             ties = [list(t) for _, t in groupby(range(start, stop), key=lambda i: math.prod(images[self.items[i][0]][1]))]
             self.groups.append((start, stop, ties))
             start = stop
-        self.tables = {}
+        self.tables, self.turns = {}, {}
 
     def entry(self, epoch, item):
         if epoch not in self.tables:
@@ -173,15 +178,75 @@ class Plan:
         """Images trained at this entry in any epoch."""
         return {self.items[i][0] for epoch in range(self.epochs) for i in range(len(self)) if self.entry(epoch, i) == number}
 
+    def places(self, epoch):
+        """For each group, the round of its 1st, 2nd, ... image at every entry: [(start, stop, {entry: [round, ...]})].
+
+        Each round gets the same number of a group's images, or one more or less if they do not divide. What is
+        left over goes to the rounds that have the fewest so far, so that rounds stay alike as a whole too.
+        This depends on the seed but not on the shuffle, so the steps at which rounds end are known before training.
+        """
+        if epoch not in self.turns:
+            rng, made, rounds = random.Random(f"{self.seed}/{epoch}"), [], range(self.rounds)
+            full, given = [0] * self.rounds, {}
+            for start, stop, *_ in self.groups or [(0, len(self))]:
+                counts = Counter(self.entry(epoch, i) for i in range(start, stop))
+                each, more = divmod(stop - start, self.rounds)
+                room = [each] * self.rounds
+                for r in sorted(rounds, key=lambda r: (full[r], rng.random()))[:more]:
+                    room[r] += 1
+                full = [x + y for x, y in zip(full, room)]
+                turns = {}
+                for e in sorted(counts, key=lambda e: (counts[e], e)):  # The most common one fills what is left.
+                    have, luck = given.setdefault(e, [0] * self.rounds), [rng.random() for _ in rounds]
+                    heap = [(0, have[r], luck[r], r) for r in rounds if room[r]]
+                    heapify(heap)
+                    took = []
+                    for _ in range(counts[e]):
+                        mine, before, tie, r = heap[0]
+                        took.append(r)
+                        room[r] -= 1
+                        have[r] += 1
+                        if room[r]:
+                            heapreplace(heap, (mine + 1, before + 1, tie, r))
+                        else:
+                            heappop(heap)
+                    turns[e] = sorted(took)
+                made.append((start, stop, turns))
+            self.turns[epoch] = made
+        return self.turns[epoch]
+
     def phases(self, epoch, order):
         """Keep the shuffled order inside each phase. Phases follow the order of the entries, once per round."""
         entry = {item: self.entry(epoch, item) for item in order}
-        count, seen, turn = Counter(entry.values()), Counter(), {}
-        for item in order:
-            e = entry[item]
-            turn[item] = seen[e] * self.rounds // count[e]
-            seen[e] += 1
+        if self.rounds == 1:
+            return sorted(order, key=entry.get)
+        turn, copies = {}, Counter(path for path, _ in self.items)
+        # Repeats of an image spread over the epoch as well. Single images keep the shuffled order.
+        spot = {item: (self.items[item][1] + k / len(order)) / copies[self.items[item][0]] for k, item in enumerate(order)}
+        for start, stop, turns in self.places(epoch):
+            left = {e: iter(t) for e, t in turns.items()}
+            for item in sorted(range(start, stop), key=spot.get):
+                turn[item] = next(left[entry[item]])
         return sorted(order, key=lambda item: (turn[item], entry[item]))
+
+    def ends(self, epoch):
+        """Steps trained in this epoch when each round ends."""
+        sizes = Counter(t for *_, turns in self.places(epoch) for part in turns.values() for t in part)
+        return list(accumulate(sizes[k] for k in range(self.rounds)))
+
+    def rates(self, falling):
+        """[(factor, last step)] for the learning rate: equal steps down over the last rounds of the whole run."""
+        total, out, last = self.rounds * self.epochs, [], 0
+        for k in range(total):
+            epoch, number = divmod(k, self.rounds)
+            factor, end = min(1, (total - k) / (falling + 1)), epoch * len(self) + self.ends(epoch)[number]
+            if end == last:  # Fewer images than rounds leave some rounds empty.
+                continue
+            if out and out[-1][0] == factor:
+                out.pop()
+            out.append((factor, end))
+            last = end
+        return out
 
     def bind(self, group):
         """List the images, then drop those a dataset never serves so they are not cached there."""
