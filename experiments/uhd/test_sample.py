@@ -13,6 +13,7 @@ from PIL import Image
 
 import sample
 import survey
+import tune
 from rs_moss.schedule import NAMES, Plan
 
 GROUP = r"^(.+?_\d+)_"
@@ -48,9 +49,9 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(self.run_it("--count", "20"), 0)
         self.assertEqual((len(self.drawn("alice")), len(self.drawn("bob"))), (20, 7))
         table = (self.runs / "samples.tsv").read_text().splitlines()
-        self.assertTrue(table[1].startswith("A / alice_01\t60\t20\t0\t5/5\t1/1\t"), table)
-        self.assertTrue(table[2].startswith("A / bob_02\t7\t7\t13\t0/2\t1/1\t"), table)
-        self.assertIn("▶ 20 | 27 | 1 | 13 | 0 | cutscene 20, standing 7", self.out)
+        self.assertTrue(table[1].startswith("A / alice_01\t60\t20\t0\t20\t5/5\t1/1\t"), table)
+        self.assertTrue(table[2].startswith("A / bob_02\t7\t7\t13\t7\t0/2\t1/1\t"), table)
+        self.assertIn("▶ 20 | 27 | 27 | 1 | 13 | 0 | cutscene 20, standing 7", self.out)
         self.assertIn("모자란 스킨 1개", self.out)
 
     def test_the_highest_resolution_gets_the_large_originals(self):
@@ -129,7 +130,7 @@ class SampleTests(unittest.TestCase):
             self.add(sample.unicodedata.normalize(form, f"{form}_01_상호작용"), (300, 300), 20)
         self.assertEqual(self.run_it("--count", "5", "--count-with", "상호작용=9", "--kind", r"_(상호작용)_"), 0)
         self.assertIn("있는 스킨 2개는 9장씩", self.out)
-        self.assertIn("▶ 5 | 18 | 0 | 0 | 0 | 상호작용 18", self.out)
+        self.assertIn("▶ 5 | 18 | 18 | 0 | 0 | 0 | 상호작용 18", self.out)
 
     def test_the_larger_the_likelier_for_the_highest_resolution(self):
         scenes, seen = self.scenes((200, 50), (300, 50), (500, 50), (900, 50)), Counter()
@@ -194,9 +195,9 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(self.run_it("--count", "10", "--count-with", "interaction=30"), 0)
         self.assertEqual([len(self.drawn(s)) for s in ("alice", "bob", "carol", "dan")], [10, 30, 10, 2])
         self.assertIn("'interaction'가 있는 스킨 1개는 30장씩", self.out)
-        self.assertIn("▶ 10 | 52 | 1 | 8 | 0 |", self.out)
+        self.assertIn("▶ 10 | 52 | 52 | 1 | 8 | 0 |", self.out)
         table = (self.runs / "samples.tsv").read_text()
-        self.assertIn("bob_02\t83\t30\t0\t8/8", table)
+        self.assertIn("bob_02\t83\t30\t0\t30\t8/8", table)
         self.assertIn("dan_04\t2\t2\t8\t", table)
         self.assertEqual(self.run_it("--count", "10", "--count-with", "interaction=100"), 0)
         self.assertIn("bob_02\t83\t83\t17\t", (self.runs / "samples.tsv").read_text())
@@ -243,11 +244,49 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(self.run_it("--count", "3", "--link", str(self.root.parent / "train")), 0)
         self.assertEqual(len(list((self.root.parent / "train").iterdir())), 5)
 
+    def test_short_skins_are_repeated_up_to_their_number(self):
+        self.add("alice_01_cutscene", (300, 300), 30)
+        self.add("bob_02_standing", (100, 200), 7)
+        self.add("bob_02_cutscene", (400, 400), 1)
+        self.add("carol_03_interaction", (400, 400), 9)
+        train, listing = self.root.parent / "train", self.runs / "g.json"
+        options = ("--group", NAMES, "--count", "20", "--count-with", "interaction=30", "--repeat-short")
+        self.assertEqual(self.run_it(*options, "--link", str(train / "A")), 0)
+        self.assertIn("▶ 20 | 70 | 37 | 2 | 33 |", self.out)
+        self.assertIn("반복해서 채운 스킨 2개, 늘어난 스텝 33. 1에포크 스텝 70", self.out)
+        self.assertNotIn("구도와 포즈", self.out)
+        rows = [line.split("\t") for line in (self.runs / "samples.tsv").read_text().splitlines()[1:]]
+        self.assertEqual([r[1:5] for r in rows], [["30", "20", "0", "20"], ["8", "8", "12", "20"], ["9", "9", "21", "30"]])
+        self.assertIn(rows[1][5], ("2/5", "3/5"))  # Repeats of the only large picture count.
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(survey.main([str(train), "--names", "--schedule", SCHEDULE, "--save-groups", str(listing), "--write"]), 0)
+        self.assertIn("고른 묶음: 3개", out.getvalue())
+        images, _ = tune.scan(self.runs / "custom.toml")
+        steps = Counter()
+        for i in images:
+            steps[json.loads(listing.read_text())[str(i["path"])]] += i["repeats"]
+        self.assertEqual(steps, {"alice_01": 20, "bob_02": 20, "carol_03": 30})
+        self.assertEqual({i["repeats"] for i in images if i["path"].name.startswith("carol")}, {3, 4})
+        self.assertEqual(len({i["path"].name for i in images}), 37)  # Every picture is linked, and cached, once.
+        plan = Plan(SCHEDULE, 1, 42, "size", str(listing))
+        plan.arrange({str(i["path"]): (i["repeats"], i["size"]) for i in images})
+        best = Counter(Path(path).name.split("_")[0] for n, (path, _) in enumerate(plan.items) if plan.entry(0, n) == 1)
+        self.assertLessEqual(abs(best["bob"] - 5), 1)
+        self.assertEqual(sum(plan.entry(0, n) == 1 for n in range(70)), 17)
+
+    def test_many_repeats_are_warned_about_and_folders_must_not_split_skins(self):
+        self.add("alice_01_cutscene", (300, 300), 2)
+        self.assertEqual(self.run_it("--group", NAMES, "--count", "20", "--repeat-short"), 0)
+        self.assertIn("5번 이상 반복하는 스킨 1개", self.out)
+        self.assertIn("alice_01 10번", self.out)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_it("--count", "20", "--repeat-short")
+
     def test_a_missing_scene_is_named_and_unknown_skins_stop(self):
         for scene in ("cutscene_a", "cutscene_b", "cutscene_c", "cutscene_d", "standing"):
             self.add(f"alice_01_{scene}", (100, 200), 1 if scene == "standing" else 20)
         self.assertEqual(self.run_it("--count", "5"), 0)
-        self.assertIn("▶ 5 | 5 | 0 | 0 | 0 | cutscene 4, standing 1", self.out)
+        self.assertIn("▶ 5 | 5 | 5 | 0 | 0 | 0 | cutscene 4, standing 1", self.out)
         self.assertNotIn("안 뽑힌", self.out)
         self.assertEqual(self.run_it("--count", "3"), 0)
         self.assertIn("한 장도 안 뽑힌 장면이 있는 스킨 1개", self.out)

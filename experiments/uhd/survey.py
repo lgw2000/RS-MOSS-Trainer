@@ -30,6 +30,7 @@ CAPTIONS = (".txt", ".caption", ".json")
 # "nin8, alice, 3, standing, ..." or the same without commas. The outfit has a number.
 LABELS = (r"^\s*(?P<artist>[^,\n]+),\s*(?P<character>[^,\n]+),\s*(?P<outfit>[^,\n]*\d[^,\n]*)",
           r"^\s*(?P<artist>[^\s,]+)\s+(?P<character>[^\s,]+)\s+(?P<outfit>[^\s,]*\d[^\s,]*)")
+REPEAT = re.compile(r"repeat_x([1-9]\d*)")
 
 
 def walk(root):
@@ -171,11 +172,16 @@ def sheet(root, groups, path, rows=6, columns=8, side=240, choose=spread_out):
     return keys
 
 
+def repeats(path):
+    """sample.py --repeat-short links the images to train n times into a folder named repeat_x<n>."""
+    return next((int(m[1]) for m in map(REPEAT.fullmatch, reversed(Path(path).parts)) if m), 1)
+
+
 def config(images, extension):
     lines = ["# Written by survey.py", "[general]", f'caption_extension = "{extension}"', "shuffle_caption = false",
              "enable_bucket = true", "bucket_no_upscale = true", "bucket_reso_steps = 16", "", "[[datasets]]", "batch_size = 1"]
     for folder in sorted({i["path"].parent for i in images}):  # sd-scripts does not look into subfolders.
-        lines += ["", "[[datasets.subsets]]", f"image_dir = {json.dumps(str(folder), ensure_ascii=False)}", "num_repeats = 1"]
+        lines += ["", "[[datasets.subsets]]", f"image_dir = {json.dumps(str(folder), ensure_ascii=False)}", f"num_repeats = {repeats(folder)}"]
     return "\n".join(lines) + "\n"
 
 
@@ -547,7 +553,7 @@ def main(argv=None):
     images = everything
     plan = tune_options(["--schedule", a.schedule, "--schedule-by", "size", "--schedule-group", a.group])
     print("\n## 3072²를 주는 방식 비교\n" + "\n".join(
-        x.replace("▶", " ") for x in compare_orders(plan, [i | dict(repeats=1) for i in images])))
+        x.replace("▶", " ") for x in compare_orders(plan, [i | dict(repeats=repeats(i["path"].parent)) for i in images])))
     if a.write:
         path = runs / "custom.toml"
         text = config(images, extension)
