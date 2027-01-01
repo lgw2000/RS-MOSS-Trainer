@@ -225,6 +225,31 @@ num_repeats = 2
         # Narrowest to widest. 300x300 cannot show the speed of 768.
         self.assertEqual(sorted(sizes), [(700, 1200), (800, 800), (1200, 700), (1600, 500)])
 
+    def test_code_first(self):
+        self.assertNotIn("--code-first", self.tune_script())
+        for work in self.runs.glob("tune*"):
+            shutil.rmtree(work)
+        self.assertEqual(self.tune("--code-first", "--check"), 2)  # No caption has a code.
+        (self.images / "5.txt").write_text("artist, ann, 003393, hat")  # The smallest picture.
+        script = self.tune_script()  # The choice is fixed.
+        self.assertIn(" --code-first ", script)
+        self.assertIn("캡션 1개에서", self.out)
+        self.assertNotIn("ann", self.out)
+        copied = [p.read_text() for p in self.work.glob("images*/*.txt")]
+        self.assertEqual((len(copied), copied.count("artist, ann, 003393, hat")), (4, 1))
+        saved = [c["argv"] for c in self.calls if "--save-every-steps" in c["argv"]][-1]
+        self.assertIn("--code-first", saved)
+        calls = self.calls[-len(self.calls) // 2:]  # Of the second run. One without it would miss the others' text caches.
+        self.assertTrue(all(c["argv"].count("--code-first") == 1 for c in calls), [c["argv"] for c in calls])
+        self.assertEqual(script.count("--code-first"), 1)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            tune.options(["--no-code-first"], self.runs)
+        self.assertFalse(tune.options(["--no-code-first", "--change-fixed"], self.runs).code_first)
+
+    def tune_script(self):
+        self.assertEqual(self.tune(), 0)
+        return (self.work / "train.sh").read_text()
+
     def test_lossy_needs_permission_and_a_gain(self):
         self.tune("--allow-lossy")
         self.assertEqual(self.report["picked"]["pick"], "fp8dense")

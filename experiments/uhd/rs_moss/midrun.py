@@ -24,6 +24,7 @@ class Sampler(RandomSampler):
 
     plan, epoch = None, 0  # --schedule
     focus = None  # --focus
+    captions = None  # --code-first
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -63,6 +64,8 @@ class Sampler(RandomSampler):
         extra = {} if self.plan is None else {"schedule": self.plan.text}
         if self.focus is not None:
             extra["focus"] = self.focus
+        if self.captions is not None:
+            extra["captions"] = self.captions
         return dict(extra, items=n, done=done, start=_hex(self.start),
                     torch=_hex(torch.get_rng_state()), before=self.before)
 
@@ -87,18 +90,20 @@ def _set_python(state):
 
 
 @contextmanager
-def tracked(saved=None, plan=None, epoch=0, focus=None):
+def tracked(saved=None, plan=None, epoch=0, focus=None, captions=None):
     """Make shuffling loaders built inside use Sampler. Yields the list of them."""
     made = []
     if saved is not None and saved.get("schedule") != (None if plan is None else plan.text):
         raise ValueError(f"The saved run used --schedule {saved.get('schedule')}. Resume with the same one")
     if saved is not None and saved.get("focus") != focus:
         raise ValueError(f"The saved run used --focus {saved.get('focus')}, not {focus}. Resume with the same masks and weight")
+    if saved is not None and saved.get("captions") != captions:
+        raise ValueError(f"The saved run read captions {saved.get('captions') or 'as written'}, not {captions or 'as written'}. Resume with the same --code-first")
 
     class Tracked(Sampler):
         def __init__(self, data, *args, **kwargs):
             super().__init__(data if plan is None else range(len(plan)), *args, **kwargs)
-            self.saved, self.plan, self.epoch, self.focus = saved, plan, epoch, focus
+            self.saved, self.plan, self.epoch, self.focus, self.captions = saved, plan, epoch, focus, captions
             if made:
                 raise RuntimeError("Expected a single shuffled training loader")
             made.append(self)

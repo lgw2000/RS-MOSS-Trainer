@@ -77,6 +77,9 @@ def options(argv=None):
     p.add_argument("--focus-lines", type=float, default=5.0, metavar="W", help="And where it is white: the veins on it (default 5)")
     p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL",
                    help="Only at noise levels below this, such as 0.8 to leave out those that hide faint lines (default 1, all of them)")
+    p.add_argument("--code-first", action="store_true",
+                   help="Read captions of the form 'artist, name, code, tags' as 'artist, code, name, tags'. Caption files and "
+                        "other captions do not change. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -382,7 +385,7 @@ def main():
     position = data_position(a.resume) if a.resume else None
     inside = position["done"] % position["items"] if position else 0
 
-    from rs_moss import midrun
+    from rs_moss import captions, midrun
     from rs_moss.alpha_export import AlphaExportMixin
 
     snapshots = midrun.Snapshots(a.output, args.output_name)
@@ -432,6 +435,8 @@ def main():
                 metadata["ss_moss_lr_fall_rounds"] = a.lr_fall_rounds
             if focus is not None:
                 metadata["ss_moss_focus"] = focus.text
+            if a.code_first:
+                metadata["ss_moss_captions"] = captions.NAME
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -455,6 +460,8 @@ def main():
                 print("--lr-fall-rounds: " + ", ".join(f"{a.lr * f:.3g} to step {end}" for f, end in rates), flush=True)
             if focus is not None:
                 focus.bind(train_dataset_group)
+            if a.code_first:
+                captions.bind(train_dataset_group)
             if resumed_steps:
                 # Inside an epoch, its own shuffle has already happened as well.
                 restore_epoch_order(train_dataset_group, completed + bool(inside))
@@ -545,7 +552,10 @@ def main():
             background.install(stack, a.background)
         from rs_moss import prefetch
         prefetch.install(stack, a.background)
-        samplers = stack.enter_context(midrun.tracked(position, plan, completed, None if focus is None else focus.text))
+        samplers = stack.enter_context(midrun.tracked(position, plan, completed, None if focus is None else focus.text,
+                                                     captions.NAME if a.code_first else None))
+        if a.code_first:
+            captions.install(stack)
         if focus is not None:
             focus.install(stack)
         if fast:

@@ -472,6 +472,88 @@ num_repeats = 1
         with self.assertRaises(ValueError):
             self.run_training("focus_moved", *extra, "--focus", str(folder))
 
+    def test_code_first(self):
+        """The real text caching and fetching of sd-scripts use the new order, renew old caches and leave files alone."""
+        import library.strategy_base as base
+        from library.strategy_moss_image import MossImageTextEncoderOutputsCachingStrategy as Strategy
+        import moss_image_train_network as mt
+
+        images = self.root / "coded"
+        images.mkdir()
+        written = ["artist, ann, 003393, 1girl, hat", "ann, 1girl, hat", "artist,bob (x),068001", "cat"]
+        wanted = ["artist, 003393, ann, 1girl, hat", "ann, 1girl, hat", "artist,068001,bob (x)", "cat"]
+        for i, text in enumerate(written):
+            Image.new("RGB", (64, 64), (60 * i,) * 3).save(images / f"{i}.png")
+            (images / f"{i}.txt").write_text(text)
+        data = self.root / "coded.toml"
+        data.write_text(self.data.read_text().replace(str(self.root / "images"), str(images)).replace("shuffle_caption = true", ""))
+        encoded, fetched, toy = [], [], mt.MossImageNetworkTrainer
+
+        class Tokens(base.TokenizeStrategy):
+            def tokenize(self, text):
+                return [text] if isinstance(text, str) else list(text)
+
+        class Encode(base.TextEncodingStrategy):
+            def encode_tokens(self, tokenizer, models, tokens):
+                encoded.extend(filter(None, tokens))
+                lengths = [len(t) + 1 for t in tokens]
+                out, mask = torch.zeros(len(tokens), max(lengths), 2), torch.zeros(len(tokens), max(lengths), dtype=torch.int32)
+                for k, t in enumerate(tokens):
+                    out[k, :len(t), 0] = torch.tensor([float(ord(c)) for c in t])
+                    mask[k, :lengths[k]] = 1
+                return out, mask
+
+        class Watch(toy):
+            def assert_extra_args(self, args, group, validation):
+                super().assert_extra_args(args, group, validation)
+                machine = types.SimpleNamespace(num_processes=1, process_index=0)
+                with (patch.object(base.TokenizeStrategy, "_strategy", Tokens()), patch.object(base.TextEncodingStrategy, "_strategy", Encode()),
+                      patch.object(base.TextEncoderOutputsCachingStrategy, "_strategy", Strategy(True, 1, False))):
+                    for d in group.datasets:
+                        d.new_cache_text_encoder_outputs([None], machine)
+                        kept = d.text_encoder_output_caching_strategy
+                        d.text_encoder_output_caching_strategy = base.TextEncoderOutputsCachingStrategy.get_strategy()
+                        for i in range(len(d)):
+                            item = d[i]
+                            letters = item["text_encoder_outputs_list"][0][0, :, 0].int().tolist()
+                            fetched.append((item["captions"][0], "".join(map(chr, filter(None, letters)))))
+                        d.text_encoder_output_caching_strategy = kept
+                        for info in d.image_data.values():
+                            info.text_encoder_outputs_npz = None
+
+        def run(name, *extra):
+            encoded.clear(), fetched.clear()
+            full, _ = self.run_training(name, *extra, epochs=2)
+            return full, sorted(encoded), {c for c, _ in fetched}, all(c == text for c, text in fetched)
+
+        both = patch.object(mt, "MossImageNetworkTrainer", Watch), patch.object(type(self), "data", data)
+        with both[0], both[1]:
+            state = "--save-every-steps", "3"
+            plain, sent, used, same = run("coded_off", *state)
+            self.assertEqual((sent, used, same), (sorted(written), set(written), True))
+            full, sent, used, same = run("coded_on", "--code-first", *state)
+            self.assertEqual((sent, used, same), (sorted(set(wanted) - set(written)), set(wanted), True))  # Only what changed is encoded again.
+            _, sent, used, _ = run("coded_again", "--code-first", "--resume", str(full / "moss_lora-step00000012-state"))
+            self.assertEqual((sent, used), ([], set(wanted)))
+            for name, source, extra in (("coded_mixed1", plain, ["--code-first"]), ("coded_mixed2", full, [])):
+                with self.assertRaisesRegex(ValueError, "code-first"):
+                    run(name, *extra, "--resume", str(source / "moss_lora-step00000012-state"))
+            _, sent, used, _ = run("coded_back")
+            self.assertEqual((len(sent), used), (2, set(written)))  # Nothing stays switched on.
+        self.assertEqual([(images / f"{i}.txt").read_text() for i in range(4)], written)
+        with self.assertRaisesRegex(ValueError, "no caption"):
+            self.run_training("coded_none", "--code-first")
+        from contextlib import ExitStack
+        from library.dataset import BaseDataset
+        from rs_moss import captions
+
+        subset = types.SimpleNamespace(enable_multiline_caption=False, enable_wildcard=False, caption_prefix="best,", caption_suffix=None,
+                                       secondary_separator=None)
+        with ExitStack() as stack:
+            captions.install(stack)
+            self.assertEqual(BaseDataset.process_caption_candidates_for_cache(types.SimpleNamespace(replacements={}), subset, written[0]),
+                             ["best, " + wanted[0]])
+
     def test_tune_sample(self):
         """sd-scripts accepts the small dataset that tune.py writes, and buckets it like the full one."""
         import tomllib

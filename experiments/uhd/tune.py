@@ -22,6 +22,7 @@ import sys
 import tomllib
 
 from rs_moss import prefetch
+from rs_moss.captions import has_code
 from rs_moss.focus import read as read_masks
 from rs_moss.schedule import Plan, grouping, parse
 
@@ -47,6 +48,7 @@ def parser():
     p.add_argument("--focus-weight", type=float, default=3.0, metavar="W")
     p.add_argument("--focus-lines", type=float, default=5.0, metavar="W")
     p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL")
+    p.add_argument("--code-first", action=argparse.BooleanOptionalAction, default=False, help="See train.py --help")
     p.add_argument("--rank", type=int, default=512)
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
@@ -124,7 +126,9 @@ def options(argv=None, runs=None):
 def choices(a):
     """Training options shared by the tests and the real run."""
     return ["--rank", str(a.rank), "--lr", str(a.lr), "--seed", str(a.seed), *(["--alpha", str(a.alpha)] if a.alpha else []),
-            *(["--background", a.background] if a.background else [])]
+            *(["--background", a.background] if a.background else []),
+            # In every test run as well: their text caches must hold the same order.
+            *(["--code-first"] if a.code_first else [])]
 
 
 def order(a):
@@ -306,6 +310,12 @@ def check(a, gpu, models, runs):
         stop.append(f"--focus 폴더에 이 이미지들의 마스크가 없습니다: {a.focus}")
     elif a.focus:
         warn.append(f"이미지 {marked}장의 피부 표시에서 오차를 {a.focus_weight:g}배, 핏줄 표시에서 {a.focus_lines:g}배로 셉니다" + (f" (노이즈 {a.focus_below:g} 미만에서만)" if a.focus_below < 1 else ""))
+    if a.code_first:  # Counts only. No caption is shown.
+        coded = sum(has_code(i["caption"]) for i in images)
+        if coded:
+            warn.append(f"캡션 {coded}개에서 스킨코드를 캐릭터 이름 앞에 두고 읽습니다. 나머지 {len(images) - coded}개는 그대로입니다. 캡션 파일은 바뀌지 않습니다")
+        else:
+            stop.append("--code-first: '작가, 캐릭터, 스킨코드(다섯 자리 이상 숫자), 태그' 꼴의 캡션이 없습니다")
     if a.schedule_by == "size" and len(arranged(a, images, "size").groups) == 1:
         warn.append("이미지가 한 묶음입니다. 스킨마다 나누려면 폴더를 나누거나 --schedule-group으로 파일 이름의 스킨 부분을 지정하세요")
     room = defaultdict(float)
@@ -320,8 +330,9 @@ def check(a, gpu, models, runs):
     return stop, warn, images
 
 
-def sample(images, top, folder, count=4, masks=None):
-    """Copy a few images that reach the largest resolution, over the range of aspect ratios, with one --focus mask."""
+def sample(images, top, folder, count=4, masks=None, coded=False):
+    """Copy a few images that reach the largest resolution, over the range of aspect ratios, with one --focus mask.
+    coded: also one caption that --code-first changes."""
     big = [i for i in images if math.prod(i["size"]) >= top**2]
     if len(big) < count:
         big = sorted(images, key=lambda i: -math.prod(i["size"]))[:count]
@@ -332,6 +343,10 @@ def sample(images, top, folder, count=4, masks=None):
     if masks and not any(str(i["path"]) in masks for i in chosen):
         least = min(range(count), key=lambda k: math.prod(chosen[k]["size"]))  # Keep those that reach the resolution.
         chosen[least] = max((i for i in images if str(i["path"]) in masks), key=lambda i: math.prod(i["size"]))
+    if coded and not any(has_code(i["caption"]) for i in chosen):
+        free = [k for k in range(count) if str(chosen[k]["path"]) not in masks] or range(count)
+        least = min(free, key=lambda k: math.prod(chosen[k]["size"]))
+        chosen[least] = next(i for i in sorted(images, key=lambda i: -math.prod(i["size"])) if has_code(i["caption"]))
     copied = {}
     groups = defaultdict(list)
     for i in chosen:
@@ -499,7 +514,7 @@ def training(a, runs, mode, flags, seconds):
 
 
 def defaults(a):
-    return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, lr_fall_rounds=a.lr_fall_rounds, focus=a.focus or "없음", rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+    return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, lr_fall_rounds=a.lr_fall_rounds, focus=a.focus or "없음", code_first="켬" if a.code_first else "끔", rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
                 background=a.background or "없음", seed=a.seed)
 
 
@@ -568,7 +583,7 @@ def main(argv=None):
     rows, _, _ = needs(a, images)
     work = runs / f"tune{datetime.now():%m%d%H%M%S}"
     work.mkdir()
-    count = sample(images, max(size for size, _ in a.entries), work, masks=read_masks(a.focus) if a.focus else None)
+    count = sample(images, max(size for size, _ in a.entries), work, masks=read_masks(a.focus) if a.focus else None, coded=a.code_first)
     areas = [math.prod(i["size"]) for i in images]
     bench = Bench(a, gpu, work, count, max(areas), sum(areas) / len(areas))
     candidates = bench.candidates()
