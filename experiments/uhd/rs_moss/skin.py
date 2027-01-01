@@ -15,21 +15,26 @@ from torch.nn import functional as F
 REPO, NAME = "timm/vit_small_patch16_dinov3.lvd1689m", "model.safetensors"
 REVISION = "3bf4720a82ec2066db88137180ff1f83a675cef0"
 SHA = "2a1ec16ae28ffa07bc0ead0241ee7df9fc26451fe6f9f839b7b3afa0a906b040"
-PATCH, HEADS, EXTRA = 16, 6, 5  # EXTRA: one class token and four registers.
+PATCH, HEAD, EXTRA = 16, 64, 5  # HEAD: width of one attention head. EXTRA: one class token and four registers.
 SIDES = (512, 1024)  # The picture is read twice, at these areas.
 MEAN, STD = (.485, .456, .406), (.229, .224, .225)
 
 
 def weights(path=None):
     """The file with the DINOv3 weights: the given one, that of MOSS_MODELS, or a download of 86 MB."""
+    return fetch(path, "dinov3_vits16.safetensors", REPO, REVISION, SHA)
+
+
+def fetch(path, local, repo, revision, sha):
     if path is None and os.environ.get("MOSS_MODELS"):
-        path = Path(os.environ["MOSS_MODELS"]) / "dinov3_vits16.safetensors"
+        path = Path(os.environ["MOSS_MODELS"]) / local
         path = path if path.is_file() else None
     if path is None:
         from huggingface_hub import hf_hub_download
-        path = hf_hub_download(REPO, NAME, revision=REVISION)
-    if hashlib.sha256(Path(path).read_bytes()).hexdigest() != SHA:
-        raise ValueError(f"{path} is not {NAME} of {REPO}")
+        path = hf_hub_download(repo, NAME, revision=revision)
+    with open(path, "rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != sha:
+            raise ValueError(f"{path} is not {NAME} of {repo}")
     return str(path)
 
 
@@ -39,22 +44,23 @@ def rotate(x, sin, cos):
 
 
 def features(x, w):
-    """[rows, columns, 384] of a normalised [1, 3, H, W] picture. Same values as timm's vit_small_patch16_dinov3."""
+    """[rows, columns, width] of a normalised [1, 3, H, W] picture. Same values as timm's DINOv3 models, whose size is read from w."""
     x = F.conv2d(x, w["patch_embed.proj.weight"], w["patch_embed.proj.bias"], stride=PATCH)
     rows, columns = x.shape[2:]
     x = torch.cat((w["cls_token"], w["reg_token"], x.flatten(2).transpose(1, 2)), 1)
     y, z = ((torch.arange(n, device=x.device) + .5) / n * 2 - 1 for n in (rows, columns))
     place = torch.stack(torch.meshgrid(y, z, indexing="ij"), -1).reshape(-1, 2, 1)
-    quarter = x.shape[2] // HEADS // 4
+    quarter = HEAD // 4
     turn = (2 * torch.pi * place / 100 ** (torch.arange(quarter, device=x.device) / quarter)).flatten(1).repeat(1, 2)
-    sin, cos = turn.sin(), turn.cos()
-    for k in range(12):
+    sin, cos = turn.sin().to(x.dtype), turn.cos().to(x.dtype)
+    for k in range(sum(name.endswith(".gamma_1") for name in w)):
         b = f"blocks.{k}."
         norm = lambda n, v: F.layer_norm(v, v.shape[-1:], w[b + n + ".weight"], w[b + n + ".bias"], 1e-5)
-        q, key, v = F.linear(norm("norm1", x), w[b + "attn.qkv.weight"]).unflatten(-1, (3, HEADS, -1)).permute(2, 0, 3, 1, 4)
+        q, key, v = F.linear(norm("norm1", x), w[b + "attn.qkv.weight"]).unflatten(-1, (3, -1, HEAD)).permute(2, 0, 3, 1, 4)
         y = F.scaled_dot_product_attention(rotate(q, sin, cos), rotate(key, sin, cos), v).transpose(1, 2).flatten(2)
         x = x + w[b + "gamma_1"] * F.linear(y, w[b + "attn.proj.weight"], w[b + "attn.proj.bias"])
-        y = F.gelu(F.linear(norm("norm2", x), w[b + "mlp.fc1.weight"], w[b + "mlp.fc1.bias"]))
+        y, linear = norm("norm2", x), lambda n, v: F.linear(v, w[b + n + ".weight"], w[b + n + ".bias"])
+        y = F.silu(linear("mlp.fc1_g", y)) * linear("mlp.fc1_x", y) if b + "mlp.fc1_g.weight" in w else F.gelu(linear("mlp.fc1", y))
         x = x + w[b + "gamma_2"] * F.linear(y, w[b + "mlp.fc2.weight"], w[b + "mlp.fc2.bias"])
     x = F.layer_norm(x, x.shape[-1:], w["norm.weight"], w["norm.bias"], 1e-5)
     return x[0, EXTRA:].unflatten(0, (rows, columns))

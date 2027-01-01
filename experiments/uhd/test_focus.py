@@ -12,6 +12,7 @@ from safetensors.torch import save_file
 import torch
 
 import focus as maker
+from rs_moss import veins
 from rs_moss.focus import Focus, read, shares
 from rs_moss.skin import Skin, features, guided, weights
 
@@ -79,20 +80,6 @@ class FocusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read(self.root / "masks")
 
-    def test_strongest(self):
-        within, core, depth = np.ones((400, 400), bool), np.zeros((400, 400), bool), np.zeros((400, 400), np.float32)
-        self.assertFalse(maker.strongest(core, depth, within).any())
-        core[50], core[300, 100:140] = True, True
-        depth[50], depth[300, 100:140] = 1, 5
-        self.assertEqual(maker.strongest(core, depth, within)[[50, 300], [200, 120]].tolist(), [True, True])
-        core[::20], core[:, 200] = True, True  # One net that is larger than MOST: its deepest part, not nothing.
-        depth[core] = 1
-        depth[100, 100:200] = 9
-        got = maker.strongest(core, depth, within)
-        self.assertTrue(got[100, 100:200].all())
-        self.assertTrue(.9 * maker.MOST < got.mean() <= maker.MOST)
-        self.assertFalse(maker.strongest(core, depth, ~within).any())
-
     def test_skin_network(self):
         """Shapes and the readout, with made-up weights. The real ones gave the same values as timm."""
         g = torch.Generator().manual_seed(0)
@@ -129,79 +116,109 @@ class FocusTests(unittest.TestCase):
         got = guided(picture[::8, ::8], rough.astype(np.float32))
         self.assertTrue(got[:, 32].min() > got[:, 31].max() + .5)
 
-    def test_veins(self):
-        """What counts as a vein. Every rule of veins() is needed for one of these."""
+    def test_large_network(self):
+        """The large DINOv3 has gates in its blocks. With a gate that is always open it is the plain sum."""
+        g = torch.Generator().manual_seed(0)
+        r = lambda *shape: .03 * torch.randn(shape, generator=g)
+        net = {"cls_token": r(1, 1, 128), "reg_token": r(1, 4, 128), "patch_embed.proj.weight": r(128, 3, 16, 16),
+               "patch_embed.proj.bias": r(128), "norm.weight": torch.ones(128), "norm.bias": torch.zeros(128)}
+        b = "blocks.0."
+        net |= {b + "attn.qkv.weight": r(384, 128), b + "attn.proj.weight": torch.zeros(128, 128), b + "attn.proj.bias": torch.zeros(128),
+                b + "mlp.fc1_g.weight": torch.zeros(256, 128), b + "mlp.fc1_g.bias": torch.ones(256), b + "mlp.fc1_x.weight": torch.eye(128).repeat(2, 1),
+                b + "mlp.fc1_x.bias": torch.zeros(256), b + "mlp.fc2.weight": torch.eye(128).repeat(1, 2), b + "mlp.fc2.bias": torch.zeros(128)}
+        net |= {b + f"norm{n}.{v}": torch.full((128,), float(v == "weight")) for n in (1, 2) for v in ("weight", "bias")}
+        net |= {b + "gamma_1": torch.ones(128), b + "gamma_2": torch.ones(128)}
+        x = torch.linspace(-1, 1, 3 * 32 * 48).reshape(1, 3, 32, 48)
+        norm = lambda v: torch.nn.functional.layer_norm(v, (128,), eps=1e-5)
+        y = torch.nn.functional.conv2d(x, net["patch_embed.proj.weight"], net["patch_embed.proj.bias"], stride=16)[0].permute(1, 2, 0)
+        want = norm(y + 2 * torch.nn.functional.silu(torch.ones(())) * norm(y))
+        np.testing.assert_allclose(features(x, net), want, rtol=1e-4, atol=1e-5)
+        self.assertEqual(features(x.to(torch.bfloat16), {k: v.to(torch.bfloat16) for k, v in net.items()}).dtype, torch.bfloat16)
+
+    def finder(self, number):
+        """Veins with the trained line networks, and a readout that only looks at one of its numbers."""
+        save_file({"x": torch.zeros(1)}, self.root / "large.safetensors")
+        found = veins.Veins(self.root / "large.safetensors", "cpu")
+        self.assertEqual(found.readout["weight"].shape, (1280 + len(veins.LEVELS) * len(veins.AROUND) + 1,))
+        found.readout = dict(mean=np.zeros(1, np.float32), scale=np.ones(1, np.float32), bias=np.float32(1.6),
+                             weight=np.eye(1290, dtype=np.float32)[1280 + number])
+        return found
+
+    def test_lines(self):
+        """Faint dark lines are found. Smooth skin, grain, the rim and whatever is not skin are not."""
         rng = np.random.default_rng(0)
+        picture = np.full((1536, 1200, 3), (225, 185, 170), np.float32)
+        marked = np.zeros(picture.shape[:2], bool)
+        marked[200:1300, 100:1100] = True
+        for k in range(14):  # A bent line every 50 pixels, in the upper left part of the skin only.
+            x = np.arange(260, 700)
+            y = (300 + 30 * k + 9 * np.sin(x / 17 + k) + 5 * np.sin(x / 7)).astype(int)
+            for wide in range(2):
+                picture[y + wide, x] -= (4, 3.4, 2.4)
+        picture += rng.normal(0, .4, picture.shape[:2])[..., None]
+        half = np.clip(picture, 0, 255).round().astype(np.uint8)
+        whole = np.repeat(np.repeat(half, 2, 0), 2, 1)
 
-        def found(line, skin=(225, 185, 170), count=4, wide=3, white=0., noise=.3, colour=0., shade=12, tall=None, bend=60., axis=(1, 1.2, 1.2), ramp=0):
-            """(share of the line that is found, found lines per 1,000 pixels) at half size."""
-            y, x = np.mgrid[:600, :500].astype(np.float32)
-            picture = np.array(skin, np.float32) + shade * (np.sin(x / bend) * np.cos(y / bend))[..., None] * np.array(axis, np.float32)
-            on = np.zeros((600, 500), bool)
-            for k in range(count):
-                at = int(500 * (k + .5) / count)
-                on[60:60 + (tall or 480), at:at + wide] = True
-                if ramp:
-                    picture += np.maximum(0, 1 - np.abs(x - at) / ramp)[..., None] * np.array(line, np.float32)
-            picture[on] += (255 - picture[on]) * white if white else np.array(line, np.float32)
-            picture += rng.normal(0, noise, on.shape)[..., None] + rng.normal(0, colour, picture.shape)
-            core, _ = maker.veins(np.clip(picture, 0, 255).round().astype(np.uint8), np.ones(on.shape, bool))
-            return float(core[on].mean()) if count else 0., 1000 * float(core.mean())
+        def seen(x, w):
+            self.assertEqual(x.shape, (1, 3, 1024, 1024))
+            self.assertGreater(float(x[0, 2, 5, -5]), 2.5)  # Filled up with white on the right.
+            return torch.zeros(64, 64, 1280)
 
-        blue = (-6, -4, 3)
-        for name, case in {
-                "blue": dict(line=blue), "pink": dict(line=(0, -7, 3)), "glowing": dict(line=(8, -1, 10), skin=(180, 128, 137)),
-                "many on smooth skin": dict(line=(-12, -8, 6), count=8, bend=170.), "thin": dict(line=blue, wide=1), "faint": dict(line=(-2, -1.3, 1)),
-                "wide": dict(line=blue, wide=16), "pale": dict(line=blue, skin=(255, 235, 225), shade=2),
-                "dark skin": dict(line=blue, skin=(120, 80, 70))}.items():
-            with self.subTest(name):
-                self.assertGreater(found(**case)[0], .55)
-        for name, case in {
-                "nothing": dict(line=blue, count=0), "darker": dict(line=(-8, -9.6, -9.6)), "reflection": dict(line=blue, white=.15),
-                "reflection, red full": dict(line=blue, skin=(255, 225, 140), white=.15, shade=2), "sweat": dict(line=(6, 6, 0)),
-                "fold in warm shading": dict(line=(-9, -9, -5), axis=(1, 1, .55)), "bend": dict(line=(-24, -16, 12), wide=0, count=2, ramp=70),
-                "outline": dict(line=(-90, -70, -20)), "speck": dict(line=blue, tall=20), "below the noise": dict(line=(-1.5, -1, .8), colour=3.)}.items():
-            with self.subTest(name):
-                self.assertLess(found(**case)[1], .5)
+        with patch("rs_moss.veins.features", seen):
+            got = self.finder(0)(whole, half, marked)
+        self.assertEqual(got.shape, marked.shape)
+        self.assertGreater(got[330:680, 300:660].mean(), .6)
+        self.assertLess(got[900:].mean() + got[:, 850:].mean(), .01)
+        self.assertFalse((got & ~marked).any())
+
+    def test_open_skin(self):
+        picture = np.full((300, 300, 3), 180, np.float32)
+        picture[100:110, 50:250] = 60    # An outline.
+        picture[200:204, 50:250] = 250   # A highlight.
+        got = veins.open_skin(picture, np.ones((300, 300), bool))
+        self.assertFalse(got[98:112, 60:240].any() or got[198:206, 60:240].any())
+        self.assertTrue(got[20:60, 20:280].all() and got[240:280, 20:280].all())
+        self.assertFalse(veins.open_skin(picture, np.zeros((300, 300), bool)).any())
 
     def test_maker(self):
         pictures = self.root / "a"
         pictures.mkdir()
-        rng = np.random.default_rng(0)
-        for name, line in (("veins", (-6, -4, 3)), ("pink", (0, -7, 3)), ("folds", (-6, -7, -7)), ("sweat", (6, 6, 0)), ("plain", (0, 0, 0))):
-            x = np.full((1000, 800, 4), (40, 60, 160, 255), np.float32)
-            y = np.arange(700, dtype=np.float32)[:, None]
-            x[150:850, 100:700, :3] = np.array((206, 160, 144)) + 12 * np.sin(y / 90)[..., None] * (1, 1.2, 1.2)  # Shading.
-            x[400:440, 380:420, :3] = 255  # A highlight inside the skin.
-            for k in range(3):
-                x[250:750, 200 + 170 * k:206 + 170 * k, :3] += line
-            x[..., :3] += rng.normal(0, .6, x.shape[:2])[..., None]
-            x[:100, :, 3] = 0  # Becomes white, which the finder below takes for skin.
-            Image.fromarray(np.clip(x, 0, 255).round().astype(np.uint8)).save(pictures / f"{name}.png")
+        for name, blue in (("veins", 300), ("few", 40), ("plain", 0)):
+            x = np.full((1000, 800, 4), (40, 60, 160, 255), np.uint8)
+            x[150:850, 100:700, :3] = (206, 160, 144)
+            x[250:250 + blue, 200:500, 2] = 200  # What the finder below takes for veins.
+            x[:100, :, 3] = 0  # Becomes white, which the one for skin takes for skin.
+            Image.fromarray(x).save(pictures / f"{name}.png")
         (pictures / "broken.png").write_text("x")
         Image.new("RGB", (3, 5)).save(pictures / "tiny.png")
         clear = Image.open(pictures / "veins.png")
         clear.putalpha(0)
         clear.save(pictures / "clear.png")
         before = sorted(pictures.iterdir())
-        red = lambda picture: (picture[::8, ::8, 0] > 130).astype(np.float32) - .5  # In place of the network.
-        with patch("builtins.print"), patch.object(maker, "weights"), patch.object(maker, "Skin", lambda path: red):
-            maker.main([str(pictures), "--out", str(self.root / "out"), "--resolution", "1024", "--workers", "1"])
+        red = lambda picture: (picture[::8, ::8, 0] > 130).astype(np.float32) - .5  # In place of the networks.
+
+        def blue(picture, half, marked):
+            self.assertEqual((picture.shape[0] // 2, picture.shape[1] // 2), half.shape[:2])
+            return marked & (half[..., 2] > 180)
+
+        with patch("builtins.print"), patch.object(maker.skin, "weights"), patch.object(maker.veins, "weights"), \
+                patch.object(maker.skin, "Skin", lambda path: red), patch.object(maker.veins, "Veins", lambda path: blue):
+            maker.main([str(pictures), "--out", str(self.root / "out"), "--resolution", "1024", "--workers", "1", "--least-veins", ".05"])
             self.assertEqual(sorted(pictures.iterdir()), before)
             masks = read(self.root / "out")
-            self.assertEqual(sorted(Path(p).name for p in masks), ["pink.png", "veins.png"])
-            for path in masks.values():
-                got = np.asarray(Image.open(path))
-                self.assertAlmostEqual((got > 100).mean(), 600 * 700 / (800 * 1000), delta=.02)
-                self.assertEqual((got[3, 3], got[25, 60]), (0, 128))  # Outside, and on skin above the lines.
-                self.assertEqual((np.diff((got[70] > 200).astype(int)) == 1).sum(), 3)
-                self.assertTrue(.08 < (got > 200).sum() / (got > 100).sum() < .15)
+            self.assertEqual([Path(p).name for p in masks], ["veins.png"])
+            got = np.asarray(Image.open(next(iter(masks.values()))))
+            self.assertAlmostEqual((got > 100).mean(), 600 * 700 / (800 * 1000), delta=.02)
+            self.assertAlmostEqual((got > 200).mean(), 300 * 300 / (800 * 1000), delta=.01)
+            self.assertEqual((got[3, 3], got[25, 60], got[50, 40]), (0, 128, 255))  # Outside, on skin, on veins.
+            self.assertEqual(len((self.root / "out" / "scores.tsv").read_text().splitlines()), 5)
             self.assertTrue((self.root / "out" / "sheet.jpg").is_file())
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 maker.main([str(pictures), "--out", str(self.root / "out")])
         (self.root / "b").mkdir()
         (self.root / "b" / "broken.png").write_text("x")
-        with patch("builtins.print"), patch.object(maker, "weights"), patch.object(maker, "Skin"):
+        with patch("builtins.print"), patch.object(maker.skin, "weights"), patch.object(maker.veins, "weights"), \
+                patch.object(maker.skin, "Skin"), patch.object(maker.veins, "Veins"):
             self.assertEqual(maker.main([str(self.root / "b"), "--out", str(self.root / "none"), "--workers", "1"]), 1)
 
 
