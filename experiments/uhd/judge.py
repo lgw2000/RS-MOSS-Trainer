@@ -7,7 +7,7 @@
 
 Training captions are used through their caches, so no caption file is opened. They show what was learned. New situations
 need --prompts, one per line: group<TAB>prompt<TAB>tags that must be visible, separated by commas. With two groups,
-mary_01+anna_02, the first is the character and the second the outfit she borrows.
+mary_01+anna_02, the first is the character and the second the outfit she borrows. Her head alone is compared then.
 A second run with the same --out keeps finished pictures, so the LoRA of a later epoch only costs its own.
 """
 import argparse
@@ -141,6 +141,8 @@ def table(models, real, drawn, pool, clothes, names):
     people = defaultdict(list)
     for g, members in pool.items():
         people[character(g)] += members
+    heads = {p: [m for m in members if m.get("head") is not None] for p, members in people.items()}
+    heads = {p: members for p, members in heads.items() if members}
     index = {n: k for k, n in enumerate(names)}
     rows = []
     for label, pictures in models.items():
@@ -151,10 +153,13 @@ def table(models, real, drawn, pool, clothes, names):
                 got["borrowed"].append(nearest(one, pool, clothes, body=False) == job["worn"])
             if g.startswith(WHOLE):
                 got["extra"].append(nearest(one, people) == g)
-            else:
+            elif "worn" not in job:
                 got["character"].append(nearest(one, people) == character(g))
-                if "worn" not in job:
-                    got["outfit"].append(nearest(one, pool, clothes) == g)
+                got["outfit"].append(nearest(one, pool, clothes) == g)
+            elif character(g) not in heads:
+                got["character"].append(nearest(one, people) == character(g))
+            elif one.get("head") is not None:  # Borrowed clothes look like their owner: only the head tells who wears them.
+                got["character"].append(nearest(one, heads, key="head") == character(g))
             # The artist without this character, whose own look would count as style.
             artist = [m["style"] for k, members in pool.items() if not k.startswith(WHOLE) and character(k) != character(g) for m in members]
             if artist and not (g.startswith(WHOLE) and twin is not None):  # The captions of the extra character do not ask for the artist.

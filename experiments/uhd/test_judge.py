@@ -91,6 +91,13 @@ class JudgeTests(unittest.TestCase):
         row = judge.table({"lora": [one((1, .2), (0, 0, .9, 0)), one((1, .2), (.9, 0, 0, 0))]}, [None] * 2, jobs, pool, CLOTHES, NAMES)[0]
         self.assertEqual((row["character"], row["borrowed"]), (1, .5))
         self.assertNotIn("outfit", row)
+        # The whole picture looks like Anna, whose clothes she wears. The head tells, and a picture without one does not count.
+        pool = {"mary_01": [one((1, 0), (1, 0, 0, 0), head=unit(np.float32((1, 0)))), one((1, 0), head=None)], "anna_01": [one((0, 1), (0, 0, 1, 0), head=unit(np.float32((0, 1))))]}
+        drew = [one((.1, 1), (0, 0, 1, 0), head=unit(np.float32((1, .2)))), one((.1, 1), (0, 0, 1, 0), head=None)]
+        row = judge.table({"lora": drew}, [None] * 2, jobs, pool, CLOTHES, NAMES)[0]
+        self.assertEqual((row["character"], row["count"]["character"], row["borrowed"]), (1, 1, 1))
+        del pool["mary_01"][0]  # No real head to compare with: the whole picture is used.
+        self.assertEqual(judge.table({"lora": drew}, [None] * 2, jobs, pool, CLOTHES, NAMES)[0]["character"], 0)
 
     def test_stray_veins(self):
         """Veins where the real picture has none do not hide in the share."""
