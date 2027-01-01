@@ -55,6 +55,8 @@ class JudgeTests(unittest.TestCase):
         path.write_text("# new places\nmary_01\tmary at the sea\tbeach, straw hat\n\nmary_01\tmary\n")
         got = judge.read_prompts(path, {"mary_01": []})
         self.assertEqual([j["tags"] for j in got], [["beach", "straw_hat"], []])
+        path.write_text("mary_01 + anna_02\tmary in the dress of anna\n")
+        self.assertEqual([(j["group"], j["worn"]) for j in judge.read_prompts(path, {"mary_01": [], "anna_02": []})], [("mary_01", "anna_02")])
         path.write_text("john_01\tjohn\n")
         with self.assertRaises(ValueError):
             judge.read_prompts(path, {"mary_01": []})
@@ -81,6 +83,14 @@ class JudgeTests(unittest.TestCase):
         text = judge.report([first, second], pool)
         self.assertIn("| lora | 50% (2장) | 50% (2장) | 0% (1장) |", text)
         self.assertIn("캐릭터 33%, 의상 25%", text)
+
+    def test_borrowed(self):
+        """Mary in the clothes of Anna: her face is asked for, and the outfit is judged by the clothes alone."""
+        pool = {"mary_01": [one((1, 0), (1, 0, 0, 0))], "anna_01": [one((0, 1), (0, 0, 1, 0))]}
+        jobs = [dict(group="mary_01", prompt="p", worn="anna_01")] * 2
+        row = judge.table({"lora": [one((1, .2), (0, 0, .9, 0)), one((1, .2), (.9, 0, 0, 0))]}, [None] * 2, jobs, pool, CLOTHES, NAMES)[0]
+        self.assertEqual((row["character"], row["borrowed"]), (1, .5))
+        self.assertNotIn("outfit", row)
 
     def test_stray_veins(self):
         """Veins where the real picture has none do not hide in the share."""

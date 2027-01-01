@@ -215,6 +215,7 @@ python judge.py --group $MOSS_RUNS/groups.json --extra C --out $MOSS_RUNS/judge 
   ```text
   whole C	<작가 이름>, <C 이름>, standing on a beach, waving	beach,waving
   ```
+- **다른 캐릭터의 옷을 입힐 수 있는지**는 묶음을 `얼굴 스킨+옷 스킨`으로 적어 봅니다. 예: `메리_01+안나_02<탭>메리가 안나의 옷을 입은 프롬프트`. 얼굴은 `캐릭터`, 옷은 `빌려 입은 의상` 열에 나오고, 옷은 옷 태그만으로 판단합니다(그림 38장에서 26장 중 22장 맞힘).
 - 기본은 스킨 12개에서 2장씩과 C 4장입니다. 절반은 상호작용(`--with`)이 있는 스킨에서 고릅니다. 그림 한 장에 걸리는 시간은 재 보지 않았습니다. 첫 장을 만든 뒤 남은 시간이 나오니 요금을 계산해 알리고, 너무 길면 `--skins`나 `--each`를 줄일지 사용자에게 물어보세요.
 - 숫자는 `table.md`, 나란히 놓은 그림은 `sheet.jpg`, 원래 크기 그림은 `<이름>/`에 있습니다. 표만 믿지 말고 그림도 사용자에게 보여주세요.
 - 측정 모델 세 개(약 1.2GB)를 처음에 받습니다. 받을 수 없으면 `$MOSS_MODELS/judge/`에 `ccip.onnx`, `csd.onnx`, `tags.onnx`, `names.csv`로 두세요(출처는 `rs_moss/judges.py`).

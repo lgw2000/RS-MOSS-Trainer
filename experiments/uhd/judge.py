@@ -6,7 +6,8 @@
   prompt              tags that a prompt of --prompts asked for and that can be seen
 
 Training captions are used through their caches, so no caption file is opened. They show what was learned. New situations
-need --prompts, one per line: group<TAB>prompt<TAB>tags that must be visible, separated by commas.
+need --prompts, one per line: group<TAB>prompt<TAB>tags that must be visible, separated by commas. With two groups,
+mary_01+anna_02, the first is the character and the second the outfit she borrows.
 A second run with the same --out keeps finished pictures, so the LoRA of a later epoch only costs its own.
 """
 import argparse
@@ -37,7 +38,7 @@ Image.MAX_IMAGE_PIXELS = None  # Originals can be 15,000 pixels wide.
 
 DEVICE = "cuda"
 WHOLE = "whole "  # survey.py --whole names its groups like this.
-COLUMNS = (("character", "캐릭터"), ("outfit", "의상"), ("extra", "추가 캐릭터"), ("style", "화풍"), ("extra_style", "추가 캐릭터의 화풍"),
+COLUMNS = (("character", "캐릭터"), ("outfit", "의상"), ("borrowed", "빌려 입은 의상"), ("extra", "추가 캐릭터"), ("style", "화풍"), ("extra_style", "추가 캐릭터의 화풍"),
            ("veins", "핏줄"), ("stray", "없는 곳의 핏줄"), ("fine", "피부 결"), ("soft", "피부 명암"), ("seen", "프롬프트"))
 
 
@@ -99,9 +100,10 @@ def read_prompts(path, groups):
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if line.strip() and not line.startswith("#"):
             part = [x.strip() for x in line.split("\t")]
-            if len(part) not in (2, 3) or part[0] not in groups or not part[1]:
+            who, *worn = [x.strip() for x in part[0].split("+")] if part[0] not in groups else part[:1]
+            if len(part) not in (2, 3) or {who, *worn} - groups.keys() or len(worn) > 1 or not part[1]:
                 raise ValueError(f"line {number}: expected group<TAB>prompt<TAB>tags with a group of --group (or a folder of --extra)")
-            out.append(dict(group=part[0], prompt=part[1], tags=[t.strip().replace(" ", "_") for t in "".join(part[2:]).split(",") if t.strip()]))
+            out.append(dict(group=who, prompt=part[1], **({"worn": worn[0]} if worn else {}), tags=[t.strip().replace(" ", "_") for t in "".join(part[2:]).split(",") if t.strip()]))
     return out
 
 
@@ -145,11 +147,14 @@ def table(models, real, drawn, pool, clothes, names):
         got = defaultdict(list)
         for job, one, twin in zip(drawn, pictures, real):
             g = job["group"]
+            if "worn" in job:
+                got["borrowed"].append(nearest(one, pool, clothes, body=False) == job["worn"])
             if g.startswith(WHOLE):
                 got["extra"].append(nearest(one, people) == g)
             else:
                 got["character"].append(nearest(one, people) == character(g))
-                got["outfit"].append(nearest(one, pool, clothes) == g)
+                if "worn" not in job:
+                    got["outfit"].append(nearest(one, pool, clothes) == g)
             # The artist without this character, whose own look would count as style.
             artist = [m["style"] for k, members in pool.items() if not k.startswith(WHOLE) and character(k) != character(g) for m in members]
             if artist and not (g.startswith(WHOLE) and twin is not None):  # The captions of the extra character do not ask for the artist.
@@ -291,7 +296,7 @@ def main(argv=None):
         prompts = read_prompts(a.prompts, {g: f for g, f in groups.items() if not g.startswith(WHOLE) or g in extra}) if a.prompts else []
     except (OSError, ValueError, re.error, AttributeError) as exc:
         p.error(str(exc))
-    drawn, pool = choose(groups, a.skins, a.each, a.pool, extra, rule, random.Random(a.seed), sorted({j["group"] for j in prompts}))
+    drawn, pool = choose(groups, a.skins, a.each, a.pool, extra, rule, random.Random(a.seed), sorted({g for j in prompts for g in (j["group"], j.get("worn", j["group"]))}))
     if not drawn:
         p.error("--group: no skin with enough pictures")
     jobs = []

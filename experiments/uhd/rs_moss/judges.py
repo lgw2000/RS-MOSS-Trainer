@@ -85,11 +85,12 @@ def skin_detail(half, on):
     return [float((blurred(light, mask, a) - blurred(light, mask, b))[on].std()) for a, b in BANDS]
 
 
-def nearest(one, groups, clothes=None):
+def nearest(one, groups, clothes=None, body=True):
     """Which group of real pictures a picture belongs to: the one that holds the most similar picture.
 
-    one and the members of groups {name: [vectors, ...]} come from Judges. With clothes, the tags of what is worn count too."""
+    one and the members of groups {name: [vectors, ...]} come from Judges. With clothes, the tags of what is worn count too,
+    and without body nothing else: somebody in the clothes of another."""
     def like(a, b):
-        score = float(a["who"] @ b["who"])
+        score = float(a["who"] @ b["who"]) if body else 0.
         return score if clothes is None else score + float(unit(a["tags"][clothes]) @ unit(b["tags"][clothes]))
     return max(groups, key=lambda name: max(like(one, b) for b in groups[name]))
