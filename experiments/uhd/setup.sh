@@ -16,6 +16,7 @@ python -m pip install -q -U pip setuptools wheel
 python -m pip install -q torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
 python -m pip install -q triton==3.8.0
 (cd .runtime/stock && python -m pip install -q -r requirements.txt)
+python -m pip install -q onnxruntime  # judge.py
 [[ -f rs_moss/build/kv.so ]] || python build_kernel.py
 [[ -f rs_moss/build/ada_dstream.so ]] || python build_kernel.py --blackwell
 python -m unittest discover -s . -p 'test_*.py'

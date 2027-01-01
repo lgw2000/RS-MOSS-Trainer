@@ -213,6 +213,16 @@ class FocusTests(unittest.TestCase):
             self.assertEqual((got[3, 3], got[25, 60], got[50, 40]), (0, 128, 255))  # Outside, on skin, on veins.
             self.assertEqual(len((self.root / "out" / "scores.tsv").read_text().splitlines()), 5)
             self.assertTrue((self.root / "out" / "sheet.jpg").is_file())
+            # The same folder again looks at nothing twice, and can choose with another threshold.
+            again = [str(pictures), "--out", str(self.root / "out"), "--resolution", "1024", "--workers", "1", "--least-veins"]
+            with patch.object(maker, "look", side_effect=lambda job: "broken"):
+                maker.main([*again, ".005"])
+                self.assertEqual([Path(p).name for p in read(self.root / "out")], ["veins.png", "few.png"])
+                log = self.root / "out" / "rows.jsonl"
+                lines = log.read_text().splitlines()
+                log.write_text("\n".join(lines[:-1]) + "\n" + lines[-1][:20])  # Stopped while it wrote.
+            maker.main([*again, ".05"])
+            self.assertEqual([Path(p).name for p in read(self.root / "out")], ["veins.png"])
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 maker.main([str(pictures), "--out", str(self.root / "out")])
         (self.root / "b").mkdir()

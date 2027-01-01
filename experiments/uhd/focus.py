@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 
 import cv2
 import numpy as np
@@ -34,6 +35,8 @@ SIDE = 420
 def ready(small, large):
     """In every worker: the networks that find skin and veins."""
     global SKIN, VEINS
+    if parent := multiprocessing.parent_process():  # Do not stay on the GPU after the main process was stopped.
+        threading.Thread(target=lambda: (parent.join(), os._exit(1)), daemon=True).start()
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     SKIN, VEINS = skin.Skin(small), veins.Veins(large)
@@ -110,7 +113,7 @@ def main(argv=None):
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", type=Path)
-    p.add_argument("--out", type=Path, required=True, help="A new folder")
+    p.add_argument("--out", type=Path, required=True, help="A new folder, or the one of a stopped run to go on. --least-veins can be changed for a finished one")
     p.add_argument("--only", metavar="RULE", help="Only paths this regular expression matches")
     p.add_argument("--resolution", type=int, default=3072, help="Judge the pictures at this training area (default 3072)")
     p.add_argument("--least-veins", type=float, default=.01, metavar="SHARE", help="Share of the picture that shows veins (default 0.01)")
@@ -127,11 +130,21 @@ def main(argv=None):
     root = root.parent.resolve() / root.name  # The same paths as in survey.py.
     if not root.is_dir():
         p.error(f"{root} is not a folder")
+    log, setting = a.out / "rows.jsonl", dict(folder=str(root), resolution=a.resolution, background=a.background)
+    rows = []
     if a.out.exists():
-        p.error(f"{a.out} exists already. Choose a new folder")
+        saved = [json.loads(line) for line in log.read_text().splitlines() if line.endswith("}")] if log.is_file() else []
+        if not saved or saved[0] != setting:
+            p.error(f"{a.out} exists already. Choose a new folder")
+        rows = saved[1:]
     paths = sorted(f for f in walk(root) if f.suffix.lower() in SUFFIXES and (a.only is None or re.search(a.only, str(f))))
     if not paths:
         p.error("no pictures")
+    first = max([r["number"] for r in rows], default=0) + 1
+    known, wanted = {r["path"] for r in rows}, set(map(str, paths))
+    paths = [f for f in paths if str(f) not in known]
+    if known:
+        print(f"이미 본 그림 {len(known)}장은 건너뜁니다. focus.json은 새로 쓰므로 손으로 지운 줄은 다시 생깁니다", flush=True)
     Image.MAX_IMAGE_PIXELS = None
     sizes = []
     for f in spread(paths, 200):
@@ -140,38 +153,45 @@ def main(argv=None):
                 sizes.append(math.prod(image.size))
         except OSError:
             pass
+    views = a.out / "views"
+    views.mkdir(parents=True, exist_ok=True)
+    # Written again on every start: a stopped run can leave half a line at the end.
+    part = log.with_suffix(".part")
+    part.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [setting, *rows]))
+    part.replace(log)
     try:
-        finders = skin.weights(a.dinov3[0]), veins.weights(a.dinov3[1])
+        finders = (skin.weights(a.dinov3[0]), veins.weights(a.dinov3[1])) if paths else ()
     except (OSError, ValueError) as exc:
         p.error(f"--dinov3: {exc}")
     # Each worker also holds about 100 bytes per training pixel for the filters, and the networks.
     card = torch.cuda.is_available()
     mean = max(sizes, default=0) + (100 * a.resolution ** 2 + (1.5e9 if card else 4e9)) / prefetch.PIXEL
     workers = max(1, a.workers or min(prefetch.plan(mean)[0], int(torch.cuda.mem_get_info()[0] / 5e9) if card else 999))
-    views = a.out / "views"
-    views.mkdir(parents=True)
-    rows, broken = [], []
+    broken = []
     jobs = ((str(f), a.resolution, a.background) for f in paths)
-    if workers == 1:
+    if workers == 1 and paths:
         ready(*finders)
-    with (nullcontext() if workers == 1 else ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), ready, finders)) as pool:
-        for number, (f, got) in enumerate(zip(paths, (pool.map if pool else map)(look, jobs)), 1):
+    with (nullcontext() if workers == 1 else ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), ready, finders)) as pool, open(log, "a") as journal:
+        for number, (f, got) in enumerate(zip(paths, (pool.map if pool else map)(look, jobs)), first):
             if isinstance(got, str):
                 broken.append((f, got))
                 continue
             share, found, mask, view = got
-            chosen = found >= a.least_veins
-            rows.append(dict(path=str(f), number=number, skin=share, veins=found, chosen=chosen))
             view.save(views / f"{number:05d}.jpg", quality=90)
-            if chosen:
+            if found:  # Also below --least-veins, which can then be lowered without looking again.
                 mask.save(a.out / f"{number:05d}.png")
-            if number % 100 == 0:
-                print(f"{number}/{len(paths)}", flush=True)
+            rows.append(dict(path=str(f), number=number, skin=share, veins=found))
+            journal.write(json.dumps(rows[-1], ensure_ascii=False) + "\n")
+            journal.flush()
+            if (number - first) % 100 == 99:
+                print(f"{number - first + 1}/{len(paths)}", flush=True)
     for f, why in broken[:5]:
         print(f"⚠ 열지 못함 ({len(broken)}장 중): {f}: {why}")
     if not rows:
         return 1
-    rows.sort(key=lambda r: -r["veins"])
+    rows = sorted((r for r in rows if r["path"] in wanted), key=lambda r: -r["veins"])
+    for r in rows:
+        r["chosen"] = r["veins"] > 0 and r["veins"] >= a.least_veins
     taken, left = [r for r in rows if r["chosen"]], [r for r in rows if not r["chosen"]]
     (a.out / "focus.json").write_text(json.dumps({r["path"]: f"{r['number']:05d}.png" for r in taken}, indent=1, ensure_ascii=False))
     (a.out / "scores.tsv").write_text("number\tchosen\tveins\tskin\tpath\n" + "".join(
