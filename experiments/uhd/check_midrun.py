@@ -431,6 +431,62 @@ num_repeats = 1
         state = str(full / "moss_lora-step00000020-state")
         self.assertEqual(self.rates("lr_longer", *fall, "--resume", state, epochs=3)[2][0], .05)
 
+    def test_stop_every_rounds(self):
+        """Short epochs: stop when every 2nd round ends and resume from there. The same images, draws, rates and weights."""
+        extra = "--schedule", "256:3,320:1", "--schedule-rounds", "3", "--lr-fall-rounds", "3"
+        with patch("rs_moss.midrun.shutil.rmtree"):
+            full, log, rates = self.rates("short_full", *extra, "--save-every-steps", "1", epochs=2)
+        from rs_moss.schedule import Plan
+        plan = Plan("256:3,320:1", 2, 42, rounds=3)
+        plan.arrange({str(i): (REPEATS, (9, 9)) for i in range(IMAGES)})
+        stops = plan.stops(2)
+        self.assertEqual([k for _, k in stops], [2, 4])  # 6 rounds: stops after rounds 2 and 4, the end is no stop
+        self.assertEqual(stops[1][0], len(plan) + plan.ends(1)[0])
+        import contextlib, io
+        from rs_moss import segments
+        self.assertFalse((full / segments.DONE).exists())  # Only runs of short epochs say they finished the chain
+        got, seen, state = [], [], ()
+        for n in range(len(stops) + 1):
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                folder, part, lrs = self.rates(f"short{n}", *extra, "--stop-every-rounds", "2", *state, "--save-every-steps", "5",
+                                               epochs=2)
+            got, seen = got + part, seen + lrs
+            if n == len(stops):
+                self.assertFalse((folder / "stopped.json").exists())
+                self.assertFalse((folder / segments.PLANNED).exists())
+                self.assertEqual(json.loads((folder / segments.DONE).read_text())["lora"], str(folder / segments.FINAL))
+                break
+            self.assertFalse((folder / segments.DONE).exists())
+            self.assertIn(segments.MARK, printed.getvalue())  # What segments reads in the log when stopped.json is lost
+            stopped = json.loads((folder / "stopped.json").read_text())
+            step = stopped["step"]
+            self.assertEqual(((step, stopped["rounds"]), stopped["of"], len(got)), (stops[n], 6, step))
+            self.assertEqual(json.loads((folder / segments.PLANNED).read_text()), dict(step=step, rounds=stopped["rounds"], of=6))
+            # Only the state of the stop is left in the folder, and it is the one named. stopped.json was written whole.
+            self.assertEqual([p.name for p in folder.glob("*-state*")], [f"moss_lora-step{step:08d}-state"])
+            self.assertFalse((folder / "stopped.json.partial").exists())
+            self.assertEqual(Path(stopped["state"]), folder / f"moss_lora-step{step:08d}-state")
+            self.assertEqual(self.weights(stopped["lora"]), self.weights(full / f"moss_lora-step{step:08d}.safetensors"))
+            state = "--resume", stopped["state"]
+        self.assertEqual((got, seen), (log, rates))
+        self.assertEqual(self.weights(folder / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
+        # The deal of the schedule depends on the seed: another one would train other images in the rest of the run.
+        first = json.loads((self.root / "short0" / "stopped.json").read_text())["state"]
+        with self.assertRaisesRegex(ValueError, "--seed"):
+            self.run_training("short_seed", *extra, "--stop-every-rounds", "2", "--seed", "7", "--resume", first, epochs=2)
+        # Rounds that end at the same step as the epoch: the stop at the epoch's last step resumes into the next epoch.
+        both = "--schedule", "256:1", "--schedule-rounds", "2"
+        whole, log, _ = self.rates("short_epoch_full", *both, epochs=2)
+        first, part, _ = self.rates("short_epoch_a", *both, "--stop-every-rounds", "2", epochs=2)
+        stopped = json.loads((first / "stopped.json").read_text())
+        self.assertEqual((stopped["step"], stopped["rounds"]), (IMAGES * REPEATS, 2))
+        second, rest, _ = self.rates("short_epoch_b", *both, "--stop-every-rounds", "2", "--resume", stopped["state"], epochs=2)
+        self.assertEqual(part + rest, log)
+        self.assertEqual(self.weights(second / "moss_lora.safetensors"), self.weights(whole / "moss_lora.safetensors"))
+        with self.assertRaises(SystemExit):
+            self.run_training("short_bad", *both, "--stop-every-rounds", "4", epochs=2)
+
     def test_focus(self):
         """Every item carries its own mask, flipped and resized like its picture, also after a resume."""
         import moss_image_train_network as mt

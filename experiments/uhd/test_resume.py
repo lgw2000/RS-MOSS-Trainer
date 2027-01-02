@@ -55,5 +55,19 @@ class ResumeTests(unittest.TestCase):
             args("--audit", "3", "--save-every-steps", "5")
 
 
+class SeedTests(unittest.TestCase):
+    def test_another_seed_is_refused(self):
+        from rs_moss import midrun
+        from rs_moss.schedule import Plan
+        plan = Plan("256:3,320:1", 2, 42, rounds=3)
+        with midrun.tracked(dict(schedule=plan.text, seed=42), plan):
+            pass
+        with midrun.tracked(dict(schedule=plan.text), plan):  # Saved before the seed was written
+            pass
+        with self.assertRaisesRegex(ValueError, "--seed 7, not 42"):
+            with midrun.tracked(dict(schedule=plan.text, seed=7), plan):
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -204,6 +204,47 @@ class ScheduleTests(unittest.TestCase):
                 train.options([*FILES, *bad])
         train.options([*FILES, "--schedule", "512", "--schedule-rounds", "2", "--epochs", "2", "--lr-fall-rounds", "3"])
 
+    def test_short_epochs(self):
+        # The user's plan in small: skins of 50 and of 150, B whole, C 29 x 11, 2 epochs x 10 rounds, a stop every 2 rounds.
+        images = {f"/d/s{s}_{k}.png": (1, (k + 9, 9)) for s in range(12) for k in range(50 if s < 10 else 150)}
+        images |= {f"/d/B_{k}.png": (1, (k % 97 + 9, 9)) for k in range(425)} | {f"/d/C_{k}.png": (11, (k + 9, 9)) for k in range(29)}
+        plan = self.by_size(images, "2560:75%,3072:25%", epochs=2, rounds=10)
+        stops = plan.stops(2)
+        self.assertEqual([k for _, k in stops], [2, 4, 6, 8, 10, 12, 14, 16, 18])
+        self.assertEqual(stops[4][0], len(plan))  # The 5th short epoch ends with the 1st epoch
+        group = lambda i: plan.items[i][0][3:].split("_")[0]
+        seen = Counter()
+        for epoch in range(2):
+            order = list(range(len(plan)))
+            random.Random(epoch).shuffle(order)
+            got = plan.phases(epoch, order)
+            ends = [step - epoch * len(plan) for step, _ in stops if 0 < step - epoch * len(plan) <= len(plan)]
+            for a, b in zip([0, *ends], [*ends, len(plan)][:5]):
+                part = got[a:b]
+                each, large = Counter(map(group, part)), Counter(group(i) for i in part if plan.entry(epoch, i))
+                for s in range(12):  # Every skin gives exactly a fifth. Its largest: 1 or 2 in a round (2.5 or 7.5 on average)
+                    self.assertEqual(each[f"s{s}"], 10 if s < 10 else 30)
+                    self.assertIn(large[f"s{s}"], (2, 3, 4) if s < 10 else (6, 7, 8, 9))
+                self.assertIn(each["B"], (84, 85, 86))  # 42 or 43 in a round. B's 2,123 give 424 to 426
+                self.assertIn(each["C"], (63, 64))
+                self.assertIn(large["B"], (20, 21, 22))  # 10 or 11 of its largest in a round
+                self.assertEqual(plan.entry(epoch, part[-1]), 1)  # It ends on the largest resolution, fit to judge
+                seen.update(plan.items[i] for i in part)
+        self.assertEqual(set(seen.values()), {2})  # Every copy once in each half of the run
+        # After a resume the next stop comes. The learning rate falls in the last 2.5 short epochs, as in one run.
+        self.assertEqual(plan.stops(2, stops[2][0] - 1)[0], stops[2])
+        self.assertEqual(plan.stops(2, stops[2][0])[0], stops[3])
+        self.assertEqual(plan.stops(2, stops[-1][0]), [])
+        fall = plan.rates(5)[0][1]  # The full rate ends with round 15, in the middle of the 8th short epoch
+        self.assertEqual(fall, len(plan) + plan.ends(1)[4])
+        self.assertLess(stops[6][0], fall)
+        self.assertLess(fall, stops[7][0])
+        for bad in (["--stop-every-rounds", "2"], ["--schedule", "512", "--schedule-rounds", "2", "--stop-every-rounds", "2"],
+                    ["--schedule", "512", "--schedule-rounds", "10", "--epochs", "2", "--stop-every-rounds", "2", "--audit", "3"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                train.options([*FILES, *bad])
+        train.options([*FILES, "--schedule", "512", "--schedule-rounds", "10", "--epochs", "2", "--stop-every-rounds", "2"])
+
     def test_noise_levels_are_spread(self):
         """--even-noise: every skin, its largest images, the copies and the epochs of an image cover the range evenly."""
         self.assertEqual([halves(n) for n in range(8)], [0, .5, .25, .75, .125, .625, .375, .875])

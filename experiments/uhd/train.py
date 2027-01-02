@@ -38,6 +38,14 @@ def options(argv=None):
         metavar="N",
         help="Also save the LoRA and a resumable state every N steps, keeping the newest two states",
     )
+    p.add_argument(
+        "--stop-every-rounds",
+        type=positive,
+        metavar="N",
+        help="With --schedule-rounds: stop when every Nth round of the whole run ends, after saving the LoRA and a resumable "
+             "state there (stopped.json names them). --resume from that state continues as if nothing had stopped. "
+             "The results do not change",
+    )
     p.add_argument("--rank", type=positive, default=32, help="LoRA rank for stock or Ada/Blackwell")
     p.add_argument("--alpha", type=float, help="Positive LoRA alpha (defaults to rank)")
     p.add_argument("--seed", type=int, default=42)
@@ -101,6 +109,8 @@ def options(argv=None):
         p.error("--schedule-group needs --schedule-by size, which needs --schedule")
     if a.schedule_rounds > 1 and not a.schedule:
         p.error("--schedule-rounds needs --schedule")
+    if a.stop_every_rounds and not (a.schedule and a.stop_every_rounds < a.schedule_rounds * a.epochs) or a.stop_every_rounds and a.audit:
+        p.error("--stop-every-rounds must be below --schedule-rounds times --epochs, and needs --schedule and no --audit")
     if a.lr_fall_rounds and not (a.schedule and a.lr_fall_rounds < a.schedule_rounds * a.epochs):
         p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs, and needs --schedule")
     if a.focus and (a.crop or not 0 < min(a.focus_weight, a.focus_lines) <= max(a.focus_weight, a.focus_lines) < float("inf")
@@ -140,6 +150,10 @@ def options(argv=None):
     if not __debug__ or int(os.getenv("WORLD_SIZE", "1")) != 1:
         p.error("Run a single Python process without -O")
     return a
+
+
+class Stopped(Exception):
+    """--stop-every-rounds: the LoRA and the state of this step are saved. Training ends here for now."""
 
 
 def dataset_check(path):
@@ -427,6 +441,7 @@ def main():
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None
         position_registered = False
+        stop = None  # --stop-every-rounds: (step, rounds done) where this invocation ends
 
         def shift_scale_latents(self, args, latents):
             latents = super().shift_scale_latents(args, latents)
@@ -485,6 +500,16 @@ def main():
                 args.lr_scheduler = "piecewise_constant"
                 args.lr_scheduler_args = ["step_rules='" + ",".join(f"{f!r}:{end}" for f, end in rates) + ",0'"]
                 print("--lr-fall-rounds: " + ", ".join(f"{a.lr * f:.3g} to step {end}" for f, end in rates), flush=True)
+            if a.stop_every_rounds:
+                stops = plan.stops(a.stop_every_rounds, resumed_steps)
+                self.stop = stops[0] if stops else None
+                total = plan.rounds * plan.epochs
+                print("--stop-every-rounds: " + (f"stops at step {self.stop[0]}, when round {self.stop[1]} of {total} ends"
+                                                 if stops else "no stop left. Training runs to the end"), flush=True)
+                if self.stop:  # A run that ends after saving its stop but before stopped.json is still seen as stopped
+                    planned = a.output / "stop_at.json.partial"
+                    planned.write_text(json.dumps(dict(step=self.stop[0], rounds=self.stop[1], of=total)))
+                    os.replace(planned, a.output / "stop_at.json")
             if focus is not None:
                 focus.bind(train_dataset_group)
             if levels is not None:
@@ -503,6 +528,9 @@ def main():
                 args, accelerator, network, text_encoders, unet, batch, weight_dtype, is_train
             )
             if not self.position_registered:
+                if self.stop and int(self._metadata["ss_num_batches_per_epoch"]) != len(plan):
+                    raise ValueError(f"--stop-every-rounds: {self._metadata['ss_num_batches_per_epoch']} steps per epoch, "
+                                     f"the schedule has {len(plan)}")
                 if resumed_steps:
                     if accelerator._schedulers[0].scheduler.state_dict()["last_epoch"] != resumed_steps:
                         raise ValueError("Expected matching optimizer schedule and saved step")
@@ -563,17 +591,30 @@ def main():
             total = global_step + resumed_steps
             if gradients is not None and epoch is None:
                 gradients.step(global_step)
-            if a.save_every_steps and epoch is None and total % a.save_every_steps == 0:
+            every = a.save_every_steps and epoch is None and total % a.save_every_steps == 0
+            stop = self.stop is not None and epoch is None and total == self.stop[0]
+            if every or stop:
+                name = f"{args.output_name}-step{total:08d}.safetensors"
                 self._save_model(
                     args=args,
                     accelerator=accelerator,
                     save_dtype=torch.bfloat16,
-                    ckpt_name=f"{args.output_name}-step{total:08d}.safetensors",
+                    ckpt_name=name,
                     unwrapped_nw=self.network,
                     steps=global_step,
                     epoch_no=int(self._metadata["ss_epoch"]),
                 )
-                snapshots.save(accelerator, total)
+                state = snapshots.save(accelerator, total, prune=not stop)
+            if stop:
+                # Right after the state, whole or not at all: a folder with stopped.json has a complete LoRA and state of
+                # this step. Only then do the older states of this invocation go; the state of the stop replaces them.
+                partial = a.output / "stopped.json.partial"
+                partial.write_text(json.dumps(dict(
+                    step=total, rounds=self.stop[1], of=plan.rounds * plan.epochs, lora=str(a.output / name), state=str(state))))
+                os.replace(partial, a.output / "stopped.json")
+                snapshots.keep = 1
+                snapshots.prune()
+                raise Stopped(total)
             return super().sample_images(accelerator, args, epoch, global_step, *rest, **kw)
 
     from PIL import Image
@@ -603,7 +644,15 @@ def main():
 
             audit(Trainer, args, a)
         else:
-            Trainer().train(args)
+            try:
+                Trainer().train(args)
+            except Stopped as stop:
+                print(f"--stop-every-rounds: stopped at step {stop}. Saved: {a.output / 'stopped.json'}", flush=True)
+            else:
+                if a.stop_every_rounds:  # The end of the chain of short epochs: the final LoRA and state are saved
+                    done = a.output / "finished.json.partial"
+                    done.write_text(json.dumps(dict(lora=str(a.output / f"{args.output_name}.safetensors"))))
+                    os.replace(done, a.output / "finished.json")
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ class Sampler(RandomSampler):
         # The loader stays one item ahead, except at the end of an epoch.
         if not 0 < done <= n or self.pulled != min(done + 1, n):
             raise RuntimeError(f"Unexpected data position: {done} trained, {self.pulled} fetched of {n}")
-        extra = {} if self.plan is None else {"schedule": self.plan.text}
+        extra = {} if self.plan is None else {"schedule": self.plan.text, "seed": self.plan.seed}  # The plan's deal depends on the seed.
         if self.focus is not None:
             extra["focus"] = self.focus
         if self.captions is not None:
@@ -100,6 +100,8 @@ def tracked(saved=None, plan=None, epoch=0, focus=None, captions=None, levels=No
     made = []
     if saved is not None and saved.get("schedule") != (None if plan is None else plan.text):
         raise ValueError(f"The saved run used --schedule {saved.get('schedule')}. Resume with the same one")
+    if saved is not None and plan is not None and "seed" in saved and saved["seed"] != plan.seed:
+        raise ValueError(f"The saved run used --seed {saved['seed']}, not {plan.seed}. Resume with the same one")
     if saved is not None and saved.get("focus") != focus:
         raise ValueError(f"The saved run used --focus {saved.get('focus')}, not {focus}. Resume with the same masks and weight")
     if saved is not None and saved.get("captions") != captions:
@@ -139,12 +141,20 @@ class Snapshots:
         self.output, self.name, self.keep = Path(output), name, keep
         self.made = []
 
-    def save(self, accelerator, step):
+    def save(self, accelerator, step, prune=True):
         final = self.output / f"{self.name}-step{step:08d}-state"
         partial = final.with_name(final.name + ".partial")
-        accelerator.save_state(str(partial))
+        try:
+            accelerator.save_state(str(partial))
+        except BaseException:  # A full disk, say: do not leave 14 GB of half a state for the retry to run out on
+            shutil.rmtree(partial, ignore_errors=True)
+            raise
         partial.rename(final)
         self.made.append(final)
+        if prune:
+            self.prune()
+        return final
+
+    def prune(self):
         while len(self.made) > self.keep:
             shutil.rmtree(self.made.pop(0))
-        return final

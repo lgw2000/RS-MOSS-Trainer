@@ -298,6 +298,18 @@ class Plan:
             last = end
         return out
 
+    def stops(self, every, after=0):
+        """Steps at which every `every`-th round of the whole run ends: [(step, rounds done)], after step `after` and
+        before the last step. Short epochs of --stop-every-rounds end there. They depend on the seed and the images
+        only, so they are known before training, like the rates."""
+        last, out = self.rounds * self.epochs, []
+        for k in range(every, last, every):
+            epoch, number = divmod(k - 1, self.rounds)
+            end = epoch * len(self) + self.ends(epoch)[number]
+            if after < end < self.epochs * len(self) and (not out or out[-1][0] < end):
+                out.append((end, k))
+        return out
+
     def bind(self, group):
         """List the images, then drop those a dataset never serves so they are not cached there."""
         self.group = group
