@@ -82,6 +82,10 @@ def options(argv=None):
                         "'artist, code, name, tags'. Caption files and other captions do not change. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
+    p.add_argument("--even-noise", action="store_true",
+                   help="With --schedule and --noise-levels pretrain: spread the noise levels of each group, of its largest images "
+                        "and of each image's epochs evenly over that distribution, instead of drawing every step by itself. "
+                        "The distribution, the images and their order stay. Changes results.")
     a = p.parse_args(argv)
     if a.big_vram and not (a.blackwell or a.ada_1k):
         p.error("--big-vram requires --blackwell or --ada-1k")
@@ -102,6 +106,8 @@ def options(argv=None):
     if a.focus and (a.crop or not 0 < min(a.focus_weight, a.focus_lines) <= max(a.focus_weight, a.focus_lines) < float("inf")
                     or not 0 < a.focus_below <= 1):
         p.error("--focus needs positive --focus-weight and --focus-lines, --focus-below above 0 and at most 1, and no --crop")
+    if a.even_noise and not (a.schedule and a.noise_levels == "pretrain"):
+        p.error("--even-noise needs --schedule and --noise-levels pretrain")
     if a.schedule_group:
         from rs_moss.schedule import grouping
         try:
@@ -383,6 +389,9 @@ def main():
 
     completed, resumed_steps = resume_position(a.resume, a.epochs) if a.resume else (0, 0)
     position = data_position(a.resume) if a.resume else None
+    if a.even_noise and a.resume and position is None:
+        raise SystemExit("--even-noise: this state has no data_position.json, so its run drew every noise level by itself. "
+                         "Resume without --even-noise")
     inside = position["done"] % position["items"] if position else 0
 
     from rs_moss import captions, midrun
@@ -405,6 +414,11 @@ def main():
         from rs_moss.focus import Focus
         focus = Focus(a.focus, a.focus_weight, a.focus_lines, a.focus_below)
 
+    levels = None
+    if a.even_noise:
+        from rs_moss.levels import Even
+        levels = Even()
+
     gradients = None
     if not a.audit:
         from rs_moss.gradlog import Log
@@ -424,8 +438,12 @@ def main():
             return super().process_batch(batch, *rest, **kw)
 
         def get_noise_pred_and_target(self, args, accelerator, noise_scheduler, latents, batch, *rest, **kw):
+            if levels is not None:
+                levels.take(batch)
             predicted, target, timesteps, weighting = super().get_noise_pred_and_target(
                 args, accelerator, noise_scheduler, latents, batch, *rest, **kw)
+            if levels is not None:
+                levels.check()
             if focus is not None:
                 weighting = focus.apply(weighting, timesteps, batch)
             if gradients is not None:
@@ -444,6 +462,8 @@ def main():
                 metadata["ss_moss_focus"] = focus.text
             if a.code_first:
                 metadata["ss_moss_captions"] = captions.NAME
+            if levels is not None:
+                metadata["ss_moss_noise_levels"] = levels.text
 
         def get_latents_caching_strategy(self, args):
             strategy = super().get_latents_caching_strategy(args)
@@ -467,6 +487,8 @@ def main():
                 print("--lr-fall-rounds: " + ", ".join(f"{a.lr * f:.3g} to step {end}" for f, end in rates), flush=True)
             if focus is not None:
                 focus.bind(train_dataset_group)
+            if levels is not None:
+                print(f"--even-noise: noise levels spread evenly over each of {len(plan.groups) or 1} group(s) of images", flush=True)
             if a.code_first:
                 captions.bind(train_dataset_group)
             if resumed_steps:
@@ -566,11 +588,13 @@ def main():
         from rs_moss import prefetch
         prefetch.install(stack, a.background)
         samplers = stack.enter_context(midrun.tracked(position, plan, completed, None if focus is None else focus.text,
-                                                     captions.NAME if a.code_first else None))
+                                                     captions.NAME if a.code_first else None, levels))
         if a.code_first:
             captions.install(stack)
         if focus is not None:
             focus.install(stack)
+        if levels is not None:
+            levels.install(stack, mt.flux_train_utils)
         if fast:
             from rs_moss.guard import guard_kernel_check
             stack.enter_context(guard_kernel_check(mt.moss_image_models.MossImage))

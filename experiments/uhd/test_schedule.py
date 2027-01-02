@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import train
-from rs_moss.schedule import Plan, cycle, expand, parse
+from rs_moss.schedule import Plan, cycle, expand, halves, parse
 
 FILES = [x for key in ("dit", "text-encoder", "vae", "dataset", "output") for x in ("--" + key, "x")]
 
@@ -203,6 +203,72 @@ class ScheduleTests(unittest.TestCase):
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 train.options([*FILES, *bad])
         train.options([*FILES, "--schedule", "512", "--schedule-rounds", "2", "--epochs", "2", "--lr-fall-rounds", "3"])
+
+    def test_noise_levels_are_spread(self):
+        """--even-noise: every skin, its largest images, the copies and the epochs of an image cover the range evenly."""
+        self.assertEqual([halves(n) for n in range(8)], [0, .5, .25, .75, .125, .625, .375, .875])
+        rng = random.Random(3)
+        images = {f"/a/skin{s}_{k}.png": (1, (rng.randrange(1000, 9000),) * 2) for s in range(46) for k in range(150 if s < 6 else 50)}
+        images |= {f"/b/{k}.png": (1, (rng.randrange(1000, 4000),) * 2) for k in range(500)}
+        images |= {f"/c/{k}.png": (11, (2000 + k, 2000)) for k in range(29)}
+        plan = self.by_size(images, "2560:75%,3072:25%", 2, r"/(?:a/(skin\d+)_|(b)/|(c)/)", 10)
+        self.assertEqual(sorted(stop - start for start, stop, _ in plan.groups), [50] * 40 + [150] * 6 + [319, 500])
+        level = [[plan.level(e, i) for i in range(len(plan))] for e in range(2)]
+        self.assertTrue(all(0 <= x < 1 for row in level for x in row))
+
+        def worst(places, bins):
+            """How far the fullest or emptiest of these equal parts of the range is from its share."""
+            counts = Counter(int(x * bins) for x in places)
+            return max(abs(counts[b] - len(places) / bins) for b in range(bins))
+
+        for start, stop, _ in plan.groups:
+            n = stop - start
+            for e in range(2):
+                self.assertLessEqual(worst(level[e][start:stop], 10), 2)
+                top = [level[e][i] for i in range(start, stop) if plan.entry(e, i)]  # Those trained at 3072.
+                self.assertIn(len(top), (n // 4, n // 4 + 1))
+                self.assertLessEqual(worst(top, 5), 2)
+            self.assertLessEqual(worst(level[0][start:stop] + level[1][start:stop], 20), 2)
+        for i in range(len(plan)):
+            self.assertAlmostEqual(abs(level[0][i] - level[1][i]), .5)
+        copies = {}
+        for i, (path, k) in enumerate(plan.items):
+            if path.startswith("/c/"):
+                copies.setdefault(path, []).append(level[0][i])
+        self.assertEqual({len(c) for c in copies.values()}, {11})
+        self.assertTrue(all(worst(c, 4) <= 1.25 for c in copies.values()))
+        # A round trains one copy number of every image of C. With one order of the copies for all images it met
+        # five narrow levels only (11 golden steps are almost 4/5 of the range): half of the tenths stayed empty.
+        for e in range(2):
+            order, ends = plan.phases(e, list(range(len(plan)))), [0, *plan.ends(e)]
+            for first, last in zip(ends, ends[1:]):
+                met = {int(level[e][i] * 10) for i in order[first:last] if plan.items[i][0].startswith("/c/")}
+                self.assertGreaterEqual(len(met), 8)
+        # Groups start at places of their own.
+        starts = [level[0][start] for start, *_ in plan.groups]
+        self.assertEqual(len(set(starts)), len(starts))
+        again = self.by_size(images, "2560:75%,3072:25%", 2, r"/(?:a/(skin\d+)_|(b)/|(c)/)", 10)
+        self.assertEqual([again.level(1, i) for i in range(len(again))], level[1])
+        # More epochs later leave the first ones where they were. Without groups, all images are one.
+        longer = Plan("2560:75%,3072:25%", 5, 42, "size", r"/(?:a/(skin\d+)_|(b)/|(c)/)", 10)
+        longer.arrange(images)
+        self.assertEqual([longer.level(1, i) for i in range(len(longer))], level[1])
+        self.assertEqual(sorted(round((longer.level(e, 7) - longer.level(0, 7)) % 1, 6) for e in range(5)), [0, .125, .25, .5, .75])
+        flat, _ = self.plan("2560:3,3072:1", 2)
+        self.assertLessEqual(worst([flat.level(0, i) for i in range(1000)], 50), 2)
+        # The places depend on the seed and on nothing else of the process: a resumed run must find them again.
+        self.assertAlmostEqual(flat.level(0, 0), 0.9491785369322291, places=12)
+        self.assertAlmostEqual(flat.level(1, 1), 0.0672125256821241, places=12)
+        other = Plan("2560:3,3072:1", 2, 43)
+        other.arrange({f"/d/{i}": (1, (10, 10)) for i in range(1000)})
+        self.assertAlmostEqual(other.level(0, 0), 0.7478059321496323, places=12)
+        copied = Plan("2560:3,3072:1", 2, 42, "size", r"/(c)/", 10)
+        copied.arrange({f"/c/{k}.png": (11, (2000 + k, 2000)) for k in range(29)})
+        self.assertAlmostEqual(copied.level(0, 0), 0.129518, places=6)  # Its copy 1 has the first place, 0.949179.
+        for bad in (["--even-noise"], ["--even-noise", "--schedule", "512"], ["--even-noise", "--noise-levels", "pretrain"]):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
+                train.options([*FILES, *bad])
+        self.assertTrue(train.options([*FILES, "--mode", "stock", "--even-noise", "--schedule", "512", "--noise-levels", "pretrain"]).even_noise)
 
     def test_uneven_shares(self):
         # Shares hold in every epoch, and images take turns long before a 100 epoch cycle ends.

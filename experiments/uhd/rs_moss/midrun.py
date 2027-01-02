@@ -25,6 +25,7 @@ class Sampler(RandomSampler):
     plan, epoch = None, 0  # --schedule
     focus = None  # --focus
     captions = None  # --code-first
+    levels = None  # --even-noise
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -54,6 +55,8 @@ class Sampler(RandomSampler):
         for index in order[skip:]:
             self.before = _get_python()
             self.pulled += 1
+            if self.levels is not None:
+                self.levels.put(self.plan.level(epoch, index), self.plan.items[index][0])
             yield index if self.plan is None else self.plan.index(epoch, index)
 
     def position(self, done):
@@ -66,6 +69,8 @@ class Sampler(RandomSampler):
             extra["focus"] = self.focus
         if self.captions is not None:
             extra["captions"] = self.captions
+        if self.levels is not None:
+            extra["levels"] = f"{self.levels.text}, seed {self.plan.seed}"  # The places depend on the seed.
         return dict(extra, items=n, done=done, start=_hex(self.start),
                     torch=_hex(torch.get_rng_state()), before=self.before)
 
@@ -90,7 +95,7 @@ def _set_python(state):
 
 
 @contextmanager
-def tracked(saved=None, plan=None, epoch=0, focus=None, captions=None):
+def tracked(saved=None, plan=None, epoch=0, focus=None, captions=None, levels=None):
     """Make shuffling loaders built inside use Sampler. Yields the list of them."""
     made = []
     if saved is not None and saved.get("schedule") != (None if plan is None else plan.text):
@@ -99,11 +104,15 @@ def tracked(saved=None, plan=None, epoch=0, focus=None, captions=None):
         raise ValueError(f"The saved run used --focus {saved.get('focus')}, not {focus}. Resume with the same masks and weight")
     if saved is not None and saved.get("captions") != captions:
         raise ValueError(f"The saved run read captions {saved.get('captions') or 'as written'}, not {captions or 'as written'}. Resume with the same --code-first")
+    spread = None if levels is None else f"{levels.text}, seed {plan.seed}"
+    if saved is not None and saved.get("levels") != spread:
+        raise ValueError(f"The saved run had noise levels {saved.get('levels') or 'drawn one by one'}, not {spread or 'drawn one by one'}. "
+                         "Resume with the same --even-noise and --seed")
 
     class Tracked(Sampler):
         def __init__(self, data, *args, **kwargs):
             super().__init__(data if plan is None else range(len(plan)), *args, **kwargs)
-            self.saved, self.plan, self.epoch, self.focus, self.captions = saved, plan, epoch, focus, captions
+            self.saved, self.plan, self.epoch, self.focus, self.captions, self.levels = saved, plan, epoch, focus, captions, levels
             if made:
                 raise RuntimeError("Expected a single shuffled training loader")
             made.append(self)

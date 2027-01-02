@@ -13,6 +13,8 @@ It can also be a .json file that lists the group of every path, for names withou
 --schedule-rounds N goes through the phases N times per epoch. Every round takes the same number of
 images from each group, at every resolution as evenly as whole images allow. --lr-fall-rounds M then
 lowers the learning rate between rounds, never inside one, so that no group is trained at a lower rate.
+
+--even-noise also gives each item its place in the noise-level distribution (Plan.level, used by levels.py).
 """
 from collections import Counter
 import copy
@@ -28,6 +30,7 @@ import re
 import unicodedata
 
 STEP = 16
+GOLDEN = (5 ** 0.5 - 1) / 2
 # alice_01_cutscene_0001.png belongs to alice_01, in whatever folder it is. alice_068001_c_... is the censored version of
 # alice_068001, which wears something else, and so a skin of its own.
 NAMES = r"/([^/]+?_(?:\d{6}_[cC](?=_)|\d+))_[^/]*$"
@@ -67,6 +70,14 @@ def parse(text):
     if sum(weights) > 1000:
         raise ValueError("use rounder shares, such as whole percentages")
     return list(zip(sizes, weights))
+
+
+def halves(n):
+    """0, 1/2, 1/4, 3/4, 1/8, ...: however many are taken, they are spread evenly between 0 and 1."""
+    x, step = 0.0, 0.5
+    while n:
+        x, n, step = x + step * (n & 1), n >> 1, step / 2
+    return x
 
 
 def cycle(entries):
@@ -141,7 +152,7 @@ class Plan:
             self.text += f" in {rounds} even rounds"
         self.tables, self.turns = {}, {}
         self.items = []
-        self.found = None
+        self.found = self.shifts = None
 
     def __len__(self):
         return len(self.items)
@@ -169,7 +180,7 @@ class Plan:
             ties = [list(t) for _, t in groupby(range(start, stop), key=lambda i: math.prod(images[self.items[i][0]][1]))]
             self.groups.append((start, stop, ties))
             start = stop
-        self.tables, self.turns = {}, {}
+        self.tables, self.turns, self.shifts = {}, {}, None
 
     def entry(self, epoch, item):
         if epoch not in self.tables:
@@ -186,6 +197,32 @@ class Plan:
                         table[tie[(k + step) % len(tie)]] = e
             self.tables[epoch] = table
         return self.tables[epoch][item]
+
+    def level(self, epoch, item):
+        """Where in the noise-level distribution this item is trained in this epoch: a share of it, from 0 to 1.
+
+        Neighbours in a group are a golden-ratio step apart, and the epochs of an item are halves, then quarters
+        of the range apart. So every run of neighbours covers the range evenly: a group, its largest images (they are
+        the end of it), the copies of a repeated image. So do the epochs of one image. Each group starts at a place
+        of its own, drawn from the seed alone: a single step still has the distribution it had, and a run that is
+        resumed or goes on for more epochs finds the same places.
+
+        Which copy of a repeated image takes which of the image's places is drawn for each image. A round trains the
+        same copy number of every image (phases), and with one order for all of them a round of 29 images x 11 copies
+        met five narrow levels only (11 golden steps are almost 4/5 of the range).
+        """
+        if self.shifts is None:
+            copies = Counter(path for path, _ in self.items)
+            self.shifts = [None] * len(self)
+            for start, stop, *_ in self.groups or [(0, len(self))]:
+                rng = random.Random(f"{self.seed}/level/{start}")
+                shift = rng.random()
+                for i in range(start, stop):
+                    path, k = self.items[i]
+                    if not k:
+                        turn = rng.randrange(copies[path])
+                    self.shifts[i] = shift + (i - k - start + (k + turn) % copies[path]) * GOLDEN
+        return (self.shifts[item] + halves(epoch)) % 1
 
     def used(self, number):
         """Images trained at this entry in any epoch."""

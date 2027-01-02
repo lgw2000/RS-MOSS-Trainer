@@ -53,6 +53,7 @@ def parser():
     p.add_argument("--alpha", type=float)
     p.add_argument("--epochs", type=int, default=1)
     p.add_argument("--noise-levels", choices=("sigmoid", "pretrain"), default="pretrain")
+    p.add_argument("--even-noise", action=argparse.BooleanOptionalAction, default=False, help="See train.py --help. Off by default")
     p.add_argument("--background", metavar="COLOUR")
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--seed", type=int, default=42)
@@ -112,6 +113,8 @@ def options(argv=None, runs=None):
             read_masks(a.focus)
         except (OSError, ValueError) as exc:
             p.error(f"--focus: {exc}")
+    if a.even_noise and a.noise_levels != "pretrain":
+        p.error("--even-noise needs --noise-levels pretrain")
     if a.go and not a.max_hours:
         p.error("--go needs --max-hours")
     if min(a.rank, a.epochs, a.schedule_rounds, a.save_every_steps or 1) < 1 or a.lr <= 0 or a.alpha is not None and a.alpha <= 0:
@@ -129,6 +132,11 @@ def choices(a):
             *(["--background", a.background] if a.background else []),
             # In every test run as well: their text caches must hold the same order.
             *(["--code-first"] if a.code_first else [])]
+
+
+def noise(a):
+    """Not for the audits: they time and compare steps, whatever the noise level."""
+    return ["--noise-levels", a.noise_levels, *(["--even-noise"] if a.even_noise else [])]
 
 
 def order(a):
@@ -463,7 +471,7 @@ class Bench:
         """Train and save for real, resume from the middle, and compare the two LoRAs."""
         plan = ",".join(f"{size}:1" for size, _ in self.a.entries)
         flags = [*flags, "--schedule", plan, "--schedule-by", self.a.schedule_by, "--schedule-rounds", str(self.a.schedule_rounds),
-                 "--epochs", "2", "--noise-levels", self.a.noise_levels]
+                 "--epochs", "2", *noise(self.a)]
         if fall := min(self.a.lr_fall_rounds, 2 * self.a.schedule_rounds - 1):
             flags += ["--lr-fall-rounds", str(fall)]
         if (self.work / "focus").is_dir():
@@ -519,7 +527,7 @@ def choose(candidates, results, steps, allow_lossy):
 
 def training(a, runs, mode, flags, seconds):
     every = a.save_every_steps or max(100, round(3600 / seconds / 100) * 100)  # About once an hour.
-    args = [*flags, "--schedule", a.schedule, *order(a), *choices(a), "--epochs", str(a.epochs), "--noise-levels", a.noise_levels,
+    args = [*flags, "--schedule", a.schedule, *order(a), *choices(a), "--epochs", str(a.epochs), *noise(a),
             "--save-every-steps", str(every), "--save-state"]
     return (f"#!/bin/bash\nset -eu\ncd {shlex.quote(str(ROOT))}\n"
             "unset ${!MOSS_LAZY_@}\n"  # Ruins training. See LAZY.md.
@@ -530,6 +538,7 @@ def training(a, runs, mode, flags, seconds):
 
 def defaults(a):
     return dict(schedule_by=a.schedule_by, schedule_rounds=a.schedule_rounds, lr_fall_rounds=a.lr_fall_rounds, focus=a.focus or "없음", code_first="켬" if a.code_first else "끔", rank=a.rank, alpha=a.alpha or a.rank, lr=a.lr, epochs=a.epochs, noise_levels=a.noise_levels,
+                even_noise="켬" if a.even_noise else "끔",
                 background=a.background or "없음", seed=a.seed)
 
 

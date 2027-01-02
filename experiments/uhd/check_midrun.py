@@ -11,6 +11,7 @@ import argparse
 from contextlib import nullcontext
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import types
@@ -514,6 +515,88 @@ num_repeats = 1
             again, _ = self.run_training("graded_again", "--resume", str(full / "moss_lora-step00000020-state"))
         rest = [json.loads(line) for line in (again / "grad.jsonl").read_text().splitlines()]
         self.assertEqual([(r["step"], r["norm"]) for r in rest], [(r["step"], r["norm"]) for r in rows[20:]])
+
+    def test_even_noise(self):
+        """Every step is trained at the place its own item has in the plan, also after a resume. Pictures, order and noise stay."""
+        import moss_image_train_network as mt
+        from rs_moss import schedule
+
+        drawn, places, toy, level, index = [], [], mt.MossImageNetworkTrainer, schedule.Plan.level, schedule.Plan.index
+        asked, handed = [], []  # (epoch, item) whose place was taken, and of the item then fetched.
+
+        class Watch(toy):
+            """The toy has its own forward pass. Draw the level where the real trainer does, with its arguments."""
+            def get_noise_pred_and_target(self, args, accelerator, scheduler, latents, batch):
+                u = mt.flux_train_utils.compute_density_for_timestep_sampling(
+                    weighting_scheme=self.args.weighting_scheme, batch_size=1, logit_mean=self.args.logit_mean,
+                    logit_std=self.args.logit_std, mode_scale=self.args.mode_scale)
+                drawn.append(float(u))
+                return None, None, 1000 * (1 - u), None
+
+            def process_batch(self, batch, text_encoders, unet, network, *rest, **kw):
+                self.get_noise_pred_and_target(None, None, None, batch["images"], batch)
+                return super().process_batch(batch, text_encoders, unet, network, *rest, **kw)
+
+            def train(self, args):
+                self.args = args
+                super().train(args)
+
+        def seen(plan, epoch, item):
+            asked.append((epoch, item))
+            places.append(level(plan, epoch, item))
+            return places[-1]
+
+        def handing(plan, epoch, item):
+            handed.append((epoch, item))
+            return index(plan, epoch, item)
+
+        def run(name, *extra):
+            for kept in (drawn, places, asked, handed):
+                kept.clear()
+            folder, log = self.run_training(name, "--schedule", "256:3,320:1", "--noise-levels", "pretrain", *extra)
+            return folder, log, list(drawn), list(places), list(asked), list(handed)
+
+        size = IMAGES * REPEATS
+        with patch.object(mt, "MossImageNetworkTrainer", Watch), patch.object(schedule.Plan, "level", seen), \
+                patch.object(schedule.Plan, "index", handing), patch("rs_moss.midrun.shutil.rmtree"):
+            plain, log, stock, none, _, _ = run("even_off", "--save-every-steps", "5")
+            full, got, used, planned, took, fetched = run("even_on", "--even-noise", "--save-every-steps", "5")
+            self.assertEqual((got, none, len(planned), len(used)), (log, [], 3 * size, 3 * size))
+            # The place of a step is the one of the item fetched for it, in its epoch.
+            self.assertEqual(took, fetched)
+            self.assertEqual([e for e, _ in fetched], [k // size for k in range(3 * size)])
+            for epoch in range(3):
+                self.assertEqual(sorted(i for e, i in fetched if e == epoch), list(range(size)))
+            mean, std = train.PRETRAIN
+            wanted = torch.sigmoid(mean + std * torch.special.ndtri(torch.tensor(planned, dtype=torch.float64))).float().tolist()
+            self.assertEqual(used, wanted)
+            self.assertTrue(all(abs(a - b) > 1e-4 for a, b in zip(used, stock)))
+            # Each epoch covers the range: at most one part in seven holds three steps, and none is empty. This holds
+            # for every start of the lattice; 14 draws of their own meet it about one time in six.
+            for epoch in range(3):
+                parts = sorted(int(7 * p) for p in planned[epoch * size:(epoch + 1) * size])
+                self.assertLessEqual(max(parts.count(k) for k in range(7)), 3)
+                self.assertGreaterEqual(min(parts.count(k) for k in range(7)), 1)
+            for step in (5, 15, 30):
+                state = str(full / f"moss_lora-step{step:08d}-state")
+                _, rest, again, _, took, fetched = run(f"even_again{step}", "--even-noise", "--resume", state)
+                self.assertEqual((rest, again), (log[step:], used[step:]))
+                self.assertEqual(took, fetched)
+                self.assertEqual([e for e, _ in fetched], [k // size for k in range(step, 3 * size)])
+            with self.assertRaisesRegex(ValueError, "even-noise"):
+                run("even_mixed1", "--resume", state)
+            with self.assertRaisesRegex(ValueError, "even-noise"):
+                run("even_mixed2", "--even-noise", "--resume", str(plain / "moss_lora-step00000015-state"))
+            # The places depend on the seed: another one would train the rest of the run at other levels.
+            with self.assertRaisesRegex(ValueError, "--seed"):
+                run("even_seed", "--even-noise", "--seed", "7", "--resume", state)
+            # An epoch-end state without its data position comes from a trainer that drew every level by itself.
+            bare = self.root / "even_bare"
+            shutil.copytree(state, bare)
+            (bare / "data_position.json").unlink()
+            (bare / "train_state.json").write_text(json.dumps({"current_epoch": 1, "current_step": size}))
+            with self.assertRaisesRegex(SystemExit, "data_position"):
+                run("even_bare_run", "--even-noise", "--resume", str(bare))
 
     def test_code_first(self):
         """The real text caching and fetching of sd-scripts use the new order, renew old caches and leave files alone."""

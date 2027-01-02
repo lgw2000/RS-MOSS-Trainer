@@ -249,6 +249,29 @@ num_repeats = 2
             tune.options(["--no-code-first"], self.runs)
         self.assertFalse(tune.options(["--no-code-first", "--change-fixed"], self.runs).code_first)
 
+    def test_even_noise(self):
+        self.assertNotIn("--even-noise", self.tune_script())
+        self.assertIn("`even-noise 끔`", (self.work / "report.md").read_text())
+        self.assertFalse(any("--even-noise" in c["argv"] for c in self.calls))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            tune.options(["--even-noise", "--noise-levels", "sigmoid"], self.runs)
+        for work in self.runs.glob("tune*"):
+            shutil.rmtree(work)
+        Path(str(self.fake) + ".log").unlink()
+        self.assertEqual(self.tune("--even-noise"), 0)
+        script = (self.work / "train.sh").read_text()
+        self.assertEqual(script.count(" --noise-levels pretrain --even-noise "), 1)
+        self.assertEqual(script.count("--even-noise"), 1)
+        # The runs that save and resume train with it. Those that only time steps do not: they give no noise levels.
+        saved = [c["argv"] for c in self.calls if "--audit" not in c["argv"]]
+        self.assertEqual((len(saved), [c.count("--even-noise") for c in saved]), (2, [1, 1]))
+        self.assertFalse(any("--even-noise" in c["argv"] for c in self.calls if "--audit" in c["argv"]))
+        self.assertIn("`even-noise True`", (self.work / "report.md").read_text())
+        self.assertIn("--even-noise", self.tune_script())  # The choice is fixed.
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            tune.options(["--no-even-noise"], self.runs)
+        self.assertFalse(tune.options(["--no-even-noise", "--change-fixed"], self.runs).even_noise)
+
     def tune_script(self):
         self.assertEqual(self.tune(), 0)
         return (self.work / "train.sh").read_text()
