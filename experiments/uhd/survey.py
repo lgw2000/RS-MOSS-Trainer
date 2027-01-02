@@ -19,7 +19,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from rs_moss.schedule import NAMES, grouping
+from rs_moss.schedule import NAMES, censored, grouping
 from tune import ROOT, SUFFIXES, compare_orders, options as tune_options
 
 Image.MAX_IMAGE_PIXELS = None  # Pillow refuses pictures above 179 megapixels. Originals can be 15,000 pixels wide.
@@ -525,6 +525,8 @@ def main(argv=None):
     groups, lost = group(images, a.group)
     counts = Counter(map(len, groups.values()))
     print(f"\n## 고른 묶음: {len(groups)}개. 장수별 묶음 수: " + ", ".join(f"{n}장 {c}개" for n, c in sorted(counts.items())[:20]))
+    for line in censored({title(k): [i["path"] for i in g] for k, g in groups.items()}):
+        print(line)
     if a.save_groups:
         table = {str(i["path"]): title(key) if a.group.endswith(".json") or "/" in a.group else str(i["path"].parent.relative_to(root) / title(key[1]))
                  for key, g in groups.items() for i in g} | apart | {str(i["path"]): None for i in lost}

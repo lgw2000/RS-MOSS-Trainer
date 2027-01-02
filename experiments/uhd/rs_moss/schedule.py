@@ -28,7 +28,20 @@ import re
 import unicodedata
 
 STEP = 16
-NAMES = r"/([^/]+?_\d+)_[^/]*$"  # alice_01_cutscene_0001.png belongs to alice_01, in whatever folder it is.
+# alice_01_cutscene_0001.png belongs to alice_01, in whatever folder it is. alice_068001_c_... is the censored version of
+# alice_068001, which wears something else, and so a skin of its own.
+NAMES = r"/([^/]+?_(?:\d{6}_[cC](?=_)|\d+))_[^/]*$"
+CENSORED = re.compile(r"(?:^|_|\D)\d{6}_[cC](?:_|$)")
+
+
+def censored(skins):
+    """Lines for the user about {name: [paths]}: how many skins are censored versions, and pictures that only look like one."""
+    own = {k: paths for k, paths in skins.items() if CENSORED.search(k)}
+    lines = [f"검열판(_c) 스킨 {len(own)}개, {sum(map(len, own.values()))}장. 원래 스킨과 따로 셉니다. 예: {', '.join(sorted(own)[:4])}"] if own else []
+    odd = [p for k, paths in skins.items() if k not in own for p in paths if CENSORED.search(Path(p).stem)]
+    if odd:
+        lines.append(f"⚠ 이름 뒤쪽에만 _c가 있어 원래 스킨에 섞인 이미지 {len(odd)}장. 검열판이면 따로 묶어야 합니다. 예: {Path(odd[0]).name}")
+    return lines
 
 
 def parse(text):

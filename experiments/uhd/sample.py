@@ -27,7 +27,7 @@ import sys
 import unicodedata
 
 from pick import KIND, link
-from rs_moss.schedule import NAMES, grouping, parse
+from rs_moss.schedule import NAMES, censored, grouping, parse
 from survey import FRAME, area, probe, title, walk
 from tune import ROOT, SUFFIXES
 
@@ -151,6 +151,8 @@ def main(argv=None):
                 matched[rule.pattern] += 1
                 break
     print(f"스킨 {len(skins)}개, 스킨당 {held[0]}~{held[-1]}장 (가운데 {held[len(held) // 2]})")
+    for line in censored({title(k): [i["path"] for i in g] for k, g in skins.items()}):
+        print(line)
 
     parts, names_of = {}, {}
     for key, group in skins.items():

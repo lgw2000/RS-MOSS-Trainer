@@ -238,6 +238,20 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(config.count("image_dir"), 4)
         self.assertNotIn(str(self.root) + "/", config)  # Only the drawn images are trained.
 
+    def test_censored_versions_are_skins_of_their_own(self):
+        self.add("ann_068001_cutscene_cutscene_char068001_loop_1", (300, 300), 20)
+        self.add("ann_068001_c_cutscene_cutscene_char068001_c_loop_1", (300, 300), 20)
+        self.add("bob_003393_cutscene_char003393_c_loop_1", (300, 300), 3)
+        self.add("bob_01_c_1", (300, 300), 3)  # A scene called c.
+        self.assertEqual(self.run_it("--group", NAMES, "--count", "10"), 0)
+        self.assertIn("스킨 4개", self.out)
+        self.assertIn("검열판(_c) 스킨 1개, 20장. 원래 스킨과 따로 셉니다. 예: ann_068001_c\n", self.out)
+        self.assertIn("섞인 이미지 3장", self.out)
+        drawn = Counter(Path(f).name.split("_cutscene")[0] for f in json.loads((self.runs / "samples.json").read_text()))
+        self.assertEqual((drawn["ann_068001"], drawn["ann_068001_c"]), (10, 10))
+        self.assertEqual(self.run_it("--group", r"/([^/]+?_\d+)_[^/]*$", "--count", "10"), 0)
+        self.assertIn("섞인 이미지 23장", self.out)
+
     def test_pictures_sharing_a_caption_link(self):
         self.add("alice_01_cutscene", (300, 300), 2)
         Image.new("RGB", (300, 300)).save(self.root / "alice_01_cutscene_0000.jpg")
