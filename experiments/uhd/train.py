@@ -46,6 +46,13 @@ def options(argv=None):
              "state there (stopped.json names them). --resume from that state continues as if nothing had stopped. "
              "The results do not change",
     )
+    p.add_argument(
+        "--short-epoch",
+        type=positive,
+        metavar="N",
+        help="With --stop-every-rounds: the short epoch this run is meant to train (rs_moss.segments passes it). "
+             "Refuses to start when --resume is at another place in the chain",
+    )
     p.add_argument("--rank", type=positive, default=32, help="LoRA rank for stock or Ada/Blackwell")
     p.add_argument("--alpha", type=float, help="Positive LoRA alpha (defaults to rank)")
     p.add_argument("--seed", type=int, default=42)
@@ -111,6 +118,8 @@ def options(argv=None):
         p.error("--schedule-rounds needs --schedule")
     if a.stop_every_rounds and not (a.schedule and a.stop_every_rounds < a.schedule_rounds * a.epochs) or a.stop_every_rounds and a.audit:
         p.error("--stop-every-rounds must be below --schedule-rounds times --epochs, and needs --schedule and no --audit")
+    if a.short_epoch and not a.stop_every_rounds:
+        p.error("--short-epoch needs --stop-every-rounds")
     if a.lr_fall_rounds and not (a.schedule and a.lr_fall_rounds < a.schedule_rounds * a.epochs):
         p.error("--lr-fall-rounds must be below --schedule-rounds times --epochs, and needs --schedule")
     if a.focus and (a.crop or not 0 < min(a.focus_weight, a.focus_lines) <= max(a.focus_weight, a.focus_lines) < float("inf")
@@ -442,6 +451,7 @@ def main():
         cycle = None
         position_registered = False
         stop = None  # --stop-every-rounds: (step, rounds done) where this invocation ends
+        last = False  # --stop-every-rounds: no stop is left, so this invocation trains to the end
 
         def shift_scale_latents(self, args, latents):
             latents = super().shift_scale_latents(args, latents)
@@ -501,14 +511,20 @@ def main():
                 args.lr_scheduler_args = ["step_rules='" + ",".join(f"{f!r}:{end}" for f, end in rates) + ",0'"]
                 print("--lr-fall-rounds: " + ", ".join(f"{a.lr * f:.3g} to step {end}" for f, end in rates), flush=True)
             if a.stop_every_rounds:
-                stops = plan.stops(a.stop_every_rounds, resumed_steps)
+                stops, every = plan.stops(a.stop_every_rounds, resumed_steps), plan.stops(a.stop_every_rounds)
                 self.stop = stops[0] if stops else None
+                self.last = not stops
                 total = plan.rounds * plan.epochs
+                # Before the models load: a label that named another short epoch would shift every one after it.
+                if a.short_epoch and a.short_epoch != len(every) - len(stops) + 1:
+                    raise ValueError(f"--short-epoch {a.short_epoch}: the state at step {resumed_steps} is past "
+                                     f"{len(every) - len(stops)} stop(s), so this run would train short epoch "
+                                     f"{len(every) - len(stops) + 1}. Nothing was trained")
                 print("--stop-every-rounds: " + (f"stops at step {self.stop[0]}, when round {self.stop[1]} of {total} ends"
                                                  if stops else "no stop left. Training runs to the end"), flush=True)
                 if self.stop:  # A run that ends after saving its stop but before stopped.json is still seen as stopped
                     planned = a.output / "stop_at.json.partial"
-                    planned.write_text(json.dumps(dict(step=self.stop[0], rounds=self.stop[1], of=total)))
+                    planned.write_text(json.dumps(dict(step=self.stop[0], rounds=self.stop[1], of=total, stops=every)))
                     os.replace(planned, a.output / "stop_at.json")
             if focus is not None:
                 focus.bind(train_dataset_group)
@@ -644,14 +660,19 @@ def main():
 
             audit(Trainer, args, a)
         else:
+            trainer = Trainer()
             try:
-                Trainer().train(args)
+                trainer.train(args)
             except Stopped as stop:
                 print(f"--stop-every-rounds: stopped at step {stop}. Saved: {a.output / 'stopped.json'}", flush=True)
             else:
                 if a.stop_every_rounds:  # The end of the chain of short epochs: the final LoRA and state are saved
+                    final = a.output / f"{args.output_name}.safetensors"
+                    if not (trainer.last and final.is_file()):  # sd-scripts also returns when it finds no images
+                        raise SystemExit("--stop-every-rounds: the training returned before its stop or its end "
+                                         "(see above, for example 'No data found'). It is not marked as finished")
                     done = a.output / "finished.json.partial"
-                    done.write_text(json.dumps(dict(lora=str(a.output / f"{args.output_name}.safetensors"))))
+                    done.write_text(json.dumps(dict(lora=str(final))))
                     os.replace(done, a.output / "finished.json")
 
 

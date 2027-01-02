@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p logs results
-exec 9<run.sh
+exec 9>>logs/run.lock  # The lock of run.sh
 flock -w 1500 9
 export CUBLAS_WORKSPACE_CONFIG=:4096:8 PYTORCH_ALLOC_CONF=expandable_segments:True
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$PWD/.triton}" OMP_NUM_THREADS=2 MKL_NUM_THREADS=2

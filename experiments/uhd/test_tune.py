@@ -69,9 +69,10 @@ else:
     steps = a.epochs * len(images)
     # What the saved state keeps, and train.py refuses to resume under another value (midrun.tracked, the rate check)
     from PIL import Image
+    from rs_moss.focus import Focus
     from rs_moss.schedule import Plan
     plan = Plan(a.schedule, a.epochs, a.seed, a.schedule_by, a.schedule_group, a.schedule_rounds)
-    kept = dict(schedule=plan.text, seed=a.seed, focus=a.focus and [str(a.focus), a.focus_weight, a.focus_lines, a.focus_below],
+    kept = dict(schedule=plan.text, seed=a.seed, focus=a.focus and Focus(a.focus, a.focus_weight, a.focus_lines, a.focus_below).text,
                 captions=a.code_first, levels=a.even_noise, lr=a.lr)
     done = 0
     if a.resume and (a.resume / "data_position.json").is_file():
@@ -88,8 +89,11 @@ else:
                     with Image.open(p) as image:
                         shapes[str(p)] = (s.get("num_repeats", 1), image.size)
         plan.arrange(shapes)
-        left = [s for s, _ in plan.stops(a.stop_every_rounds, done)]
+        every, left = plan.stops(a.stop_every_rounds), [s for s, _ in plan.stops(a.stop_every_rounds, done)]
+        if a.short_epoch and a.short_epoch != len(every) - len(left) + 1:  # As train.py, before anything is trained
+            sys.exit(f"--short-epoch {{a.short_epoch}}: this run would train short epoch {{len(every) - len(left) + 1}}")
         if left:
+            (a.output / "stop_at.json").write_text(json.dumps(dict(step=left[0], rounds=0, of=0, stops=every)))
             state = a.output / "moss_lora-step{{:08d}}-state".format(left[0])
             state.mkdir()
             (state / "train_state.json").write_text("{{}}")
@@ -366,11 +370,23 @@ num_repeats = 2
         self.assertEqual(self.tune(*flags), 0, self.out)
         subprocess.run(["bash", self.runs / "style1.train.sh"], check=True, capture_output=True)
         import fcntl
-        with open(self.root / "run.sh") as lock:  # As run.sh holds it while it trains
+        with open(self.root / "logs/run.lock", "a") as lock:  # As run.sh holds it while it trains
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertEqual(self.tune(*flags, "--continue"), 2)
-        self.assertIn("지금 돌고 있습니다", self.out)
+            self.assertIn("지금 돌고 있습니다", self.out)
+            self.assertEqual(self.tune(*flags, "--check"), 2)  # RAM and VRAM hold the trainer: nothing to measure
+            self.assertIn("점검하세요", self.out)
+            done = subprocess.run(["bash", self.runs / "style1.train.sh"], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr.strip()), (2, "학습이 이미 돌고 있습니다"))
         self.assertEqual(self.tune(*flags, "--continue"), 0, self.out)
+        # run.sh replaced while a short epoch trains (git pull, an editor): the lock is another file, so it still holds.
+        with open(self.root / "logs/run.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            moved = self.root / "run.sh.new"
+            shutil.copy(self.root / "run.sh", moved)
+            os.replace(moved, self.root / "run.sh")
+            done = subprocess.run(["bash", self.runs / "style1.train.sh"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
 
     def test_continue_when_nothing_was_saved(self):
         # The first short epoch died before its first save (say while caching): an approved change still applies,
@@ -392,7 +408,8 @@ num_repeats = 2
         stops = tune.short_epochs(a, images)
         _, _, saves = tune.needs(a, images)
         _, _, left = tune.needs(a, images, stops[1][0])
-        self.assertAlmostEqual(saves - left, 2 * (2.4e9 + 14e9) / 8, delta=1e9)  # 2 stops fewer at rank 64
+        # Two stops fewer, and the hourly saves of the steps done, at rank 64
+        self.assertAlmostEqual(saves - left, ((stops[1][0] / 400 + 2) * 2.4e9 + 2 * 14e9) / 8, delta=1)
         seen, real = [], tune.needs
 
         def needs(a, images, done=0):  # Caches too big for any disk
@@ -422,12 +439,120 @@ num_repeats = 2
         self.assertEqual(self.tune(*flags, "--name", "again"), 0, self.out)
         self.assertTrue((self.runs / "again.train.sh").is_file())
         self.assertEqual(self.tune(*flags, "--name", "again", "--lr", "0.0002", "--change-fixed", resume_differs=True), 1)
-        self.assertIn("이전 테스트가 만든", self.out)
+        self.assertIn("테스트한 값이 지금 고정한 값과 다릅니다(--lr)", self.out)
         self.assertFalse((self.runs / "again.train.sh").exists())
         self.assertFalse((self.runs / "again.run.json").exists())
         with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO) as err:
             self.tune(*flags, "--name", "again", "--continue")
         self.assertIn("no run of --name again has started", err.getvalue())
+
+    def test_new_values_leave_no_old_train_sh(self):
+        # fixed.json changes at once, also for --check and for a test that stops in its checks. A train.sh of a run that
+        # never began, written for the old values, must not be left to start with them.
+        flags = "--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1"
+        self.assertEqual(self.tune(*flags), 0, self.out)
+        self.assertEqual(self.tune(*flags, "--check"), 0, self.out)  # The same values: it stays
+        self.assertTrue((self.runs / "style1.train.sh").is_file())
+        self.assertEqual(self.tune(*flags, "--check", "--lr", "0.0002", "--change-fixed"), 0, self.out)
+        self.assertIn("테스트한 값이 지금 고정한 값과 다릅니다(--lr)", self.out)
+        self.assertFalse((self.runs / "style1.train.sh").exists())
+        self.assertFalse((self.runs / "style1.run.json").exists())
+        self.assertEqual(self.tune(*flags, "--name", "other"), 0, self.out)
+        self.card["sm"] = [9, 0]  # The checks stop this one
+        self.assertEqual(self.tune(*flags, "--name", "other", "--seed", "7", "--change-fixed"), 2, self.out)
+        self.assertIn("지원하지 않는 GPU", self.out)
+        self.assertFalse((self.runs / "other.train.sh").exists())
+        self.card["sm"] = [12, 0]
+        # A run that began keeps its train.sh: --continue holds it to the values it began with.
+        self.assertEqual(self.tune(*flags, "--name", "third"), 0, self.out)
+        subprocess.run(["bash", self.runs / "third.train.sh"], check=True, capture_output=True)
+        self.assertEqual(self.tune(*flags, "--name", "fourth", "--seed", "8", "--change-fixed", "--check"), 0, self.out)
+        self.assertTrue((self.runs / "third.train.sh").is_file())
+
+    def test_check_of_a_started_run_weighs_what_is_left(self):
+        # The caches and the saves already on the disk are not asked for again.
+        flags = "--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1"
+        self.assertEqual(self.tune(*flags), 0, self.out)
+        subprocess.run(["bash", self.runs / "style1.train.sh"], check=True, capture_output=True)
+        real = tune.needs
+        with patch.object(tune, "needs", lambda a, images, done=0: (*real(a, images, done)[:1], 1e15, real(a, images, done)[2])):
+            self.assertEqual(self.tune(*flags, "--check"), 0, self.out)
+        self.assertIn("이미 시작한 학습의 이름입니다", self.out)
+
+    def test_listings_and_masks_are_known_by_their_contents(self):
+        # As train.py knows them: the same file written as another path goes on; the same path with other contents does not.
+        groups = self.root / "groups.json"
+        groups.write_text(json.dumps({str(self.images / f"{i}.png"): "a" if i < 3 else "b" for i in range(6)}))
+        masks = self.root / "focus"
+        masks.mkdir()
+        for i in range(0, 6, 2):
+            with Image.open(self.images / f"{i}.png") as image:
+                Image.new("L", image.size, 128).save(masks / f"{i}.png")
+        (masks / "focus.json").write_text(json.dumps({str(self.images / f"{i}.png"): f"{i}.png" for i in range(0, 6, 2)}))
+        flags = ("--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1", "--schedule-by", "size",
+                 "--schedule-group", str(groups), "--focus", str(masks))
+        self.assertEqual(self.tune(*flags), 0, self.out)
+        train_sh = self.runs / "style1.train.sh"
+        subprocess.run(["bash", train_sh], check=True, capture_output=True)
+        other = [*flags[:8], "--schedule-group", str(self.root) + "//groups.json", "--focus", str(masks) + "/."]
+        self.assertEqual(self.tune(*other, "--continue"), 0, self.out)
+        done = subprocess.run(["bash", train_sh], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)  # The trainer resumes as well
+        for path, edit in ((groups, lambda: groups.write_text(groups.read_text().replace('"b"', '"c"'))),
+                           (masks / "0.png", lambda: Image.new("L", (800, 800), 255).save(masks / "0.png"))):
+            with self.subTest(path.name):
+                kept = path.read_bytes()
+                edit()
+                self.assertEqual(self.tune(*flags, "--continue"), 2, self.out)
+                self.assertIn("(내용이 바뀜)", self.out)
+                path.write_bytes(kept)
+        self.assertEqual(self.tune(*flags, "--continue"), 0, self.out)
+
+    def test_a_leftover_chain_record_is_refused(self):
+        # An earlier training of the name lost its folders and logs, but its record of the chain is there: a new test of
+        # the name would write a train.sh that cannot start.
+        (self.runs / "style1.chain.json").write_text(json.dumps(dict(stopped={"style1": 3})))
+        with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.tune("--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1")
+        self.assertIn("style1.chain.json", err.getvalue())
+
+    def test_continue_go_counts_the_caches_still_to_build(self):
+        # The first short epoch died before its first save: the next one builds the caches before it trains.
+        flags = "--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1"
+        self.assertEqual(self.tune(*flags), 0, self.out)
+        record = json.loads((self.runs / "style1.run.json").read_text())
+        (self.root / "logs").mkdir(exist_ok=True)
+        (self.root / "logs/style1.log").write_text("CUDA out of memory\n")
+        train, cache = record["options"]["exact"]["hours"] * 2 / 4, record["cache_hours"]
+        self.assertGreater(cache, 0)
+        self.assertEqual(self.tune(*flags, "--continue", "--go", "--max-hours", str(train + cache / 2)), 3, self.out)
+        self.assertIn("짧은 에포크 하나와 남은 캐시에 예상", self.out)
+
+    def test_changed_code_needs_the_cpu_checks(self):
+        # Research goes on in its own worktree while a short epoch trains. If the training checkout changes anyway, the
+        # next short epoch does not start on it until the CPU checks of resuming have passed and train.sh is written again.
+        flags = "--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1"
+        self.assertEqual(self.tune(*flags), 0, self.out)
+        train_sh = self.runs / "style1.train.sh"
+        subprocess.run(["bash", train_sh], check=True, capture_output=True)
+        (self.root / "rs_moss" / "idea.py").write_text("ON = False\n")
+        done = subprocess.run(["bash", train_sh], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is not the code train.sh was written for", done.stderr)
+        self.assertFalse((self.runs / "style1_e02").exists())
+        first, calls = train_sh.read_text(), []
+        with patch.object(tune, "code_checks", lambda: calls.append(1) or (False, "check_midrun.py: FAILED")):
+            self.assertEqual(self.tune(*flags, "--continue"), 2, self.out)
+        self.assertIn("CPU 재개 시험이 실패했습니다", self.out)
+        self.assertEqual((train_sh.read_text(), calls), (first, [1]))
+        with patch.object(tune, "code_checks", lambda: calls.append(2) or (True, "")):
+            self.assertEqual(self.tune(*flags, "--continue"), 0, self.out)
+            self.assertIn("CPU 재개 시험(", self.out)
+            self.assertEqual(self.tune(*flags, "--continue"), 0, self.out)  # The same code again: no checks
+        self.assertEqual(calls, [1, 2])
+        done = subprocess.run(["bash", train_sh], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue((self.runs / "style1_e02/stopped.json").is_file())
 
     def test_names_and_room(self):
         for name in ("tuned", "tune2", "style1_e02", "style1_e02b", "x_e10"):
@@ -443,7 +568,7 @@ num_repeats = 2
         flags = "--schedule-rounds", "2", "--epochs", "2", "--stop-every-rounds", "1"
         with patch.object(tune, "run_disk", lambda a, every: 1e15):  # More than any disk
             self.assertEqual(self.tune(*flags), 0, self.out)
-        self.assertIn('"$PWD/logs" 1000000000000000)', (self.runs / "style1.train.sh").read_text())
+        self.assertIn('"$PWD/logs" 1000000000000000 ', (self.runs / "style1.train.sh").read_text())
         done = subprocess.run(["bash", self.runs / "style1.train.sh"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 1)
         self.assertIn("GB free", done.stderr)

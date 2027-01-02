@@ -462,19 +462,33 @@ num_repeats = 1
             stopped = json.loads((folder / "stopped.json").read_text())
             step = stopped["step"]
             self.assertEqual(((step, stopped["rounds"]), stopped["of"], len(got)), (stops[n], 6, step))
-            self.assertEqual(json.loads((folder / segments.PLANNED).read_text()), dict(step=step, rounds=stopped["rounds"], of=6))
+            self.assertEqual(json.loads((folder / segments.PLANNED).read_text()),
+                             dict(step=step, rounds=stopped["rounds"], of=6, stops=[list(s) for s in stops]))
             # Only the state of the stop is left in the folder, and it is the one named. stopped.json was written whole.
             self.assertEqual([p.name for p in folder.glob("*-state*")], [f"moss_lora-step{step:08d}-state"])
             self.assertFalse((folder / "stopped.json.partial").exists())
             self.assertEqual(Path(stopped["state"]), folder / f"moss_lora-step{step:08d}-state")
             self.assertEqual(self.weights(stopped["lora"]), self.weights(full / f"moss_lora-step{step:08d}.safetensors"))
-            state = "--resume", stopped["state"]
+            state = "--resume", stopped["state"], "--short-epoch", str(n + 2)  # As rs_moss.segments hands it out
         self.assertEqual((got, seen), (log, rates))
         self.assertEqual(self.weights(folder / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
         # The deal of the schedule depends on the seed: another one would train other images in the rest of the run.
         first = json.loads((self.root / "short0" / "stopped.json").read_text())["state"]
         with self.assertRaisesRegex(ValueError, "--seed"):
             self.run_training("short_seed", *extra, "--stop-every-rounds", "2", "--seed", "7", "--resume", first, epochs=2)
+        # A label that names another short epoch than the state leads to is refused before anything trains: from the
+        # first stop, the next run trains short epoch 2, not 1 (else every later label would be one off).
+        with self.assertRaisesRegex(ValueError, "would train short epoch 2"):
+            self.run_training("short_label", *extra, "--stop-every-rounds", "2", "--short-epoch", "1", "--resume", first, epochs=2)
+        self.assertEqual(list((self.root / "short_label").glob("*.safetensors")), [])
+        # sd-scripts returns without a step when it finds no images: that is no end of the training.
+        empty = self.root / "empty"
+        empty.mkdir()
+        nothing = self.root / "nothing.toml"
+        nothing.write_text(self.data.read_text().replace(str(self.root / "images"), str(empty)))
+        with self.assertRaisesRegex(SystemExit, "not marked as finished"):
+            self.run_training("short_nothing", *extra, "--stop-every-rounds", "2", "--dataset", str(nothing), epochs=2)
+        self.assertFalse((self.root / "short_nothing" / segments.DONE).exists())
         # Rounds that end at the same step as the epoch: the stop at the epoch's last step resumes into the next epoch.
         both = "--schedule", "256:1", "--schedule-rounds", "2"
         whole, log, _ = self.rates("short_epoch_full", *both, epochs=2)

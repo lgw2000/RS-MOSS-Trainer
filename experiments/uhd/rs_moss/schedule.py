@@ -137,6 +137,12 @@ def grouping(rule):
     return find
 
 
+def listing(group):
+    """What a resumed run knows --schedule-group by: a listing (.json) by its contents, so that it cannot use an edited
+    one, and a rule by itself."""
+    return hashlib.sha256(Path(group).read_bytes()).hexdigest()[:16] if (group or "").endswith(".json") else group
+
+
 class Plan:
     def __init__(self, text, epochs, seed, by="turn", group=None, rounds=1):
         self.entries, self.rounds = parse(text), rounds
@@ -145,9 +151,7 @@ class Plan:
         self.text = ",".join(f"{size}:{weight}" for size, weight in self.entries)
         self.by, self.find_group = by, grouping(group)
         if by == "size":
-            # A listing is known by its contents, so that a resumed run cannot use an edited one.
-            name = hashlib.sha256(Path(group).read_bytes()).hexdigest()[:16] if (group or "").endswith(".json") else group
-            self.text += f" by size in {name or 'folders'}"
+            self.text += f" by size in {listing(group) or 'folders'}"
         if rounds > 1:
             self.text += f" in {rounds} even rounds"
         self.tables, self.turns = {}, {}

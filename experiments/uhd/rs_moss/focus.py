@@ -44,14 +44,19 @@ def shares(mask, resized, size):
     return torch.from_numpy(parts.reshape(2, size[1] // TOKEN, TOKEN, size[0] // TOKEN, TOKEN).mean((2, 4)))
 
 
+def digest(masks):
+    """What a resumed run knows its masks by: the pictures and the bytes of their masks, not the folder's path."""
+    found = hashlib.sha256()
+    for picture, mask in sorted(masks.items()):
+        found.update(picture.encode() + b"\0" + mask.read_bytes())
+    return found.hexdigest()[:16]
+
+
 class Focus:
     def __init__(self, folder, weight, lines, below):
         self.masks, self.weight, self.lines, self.below = read(folder), weight, lines, below
         # A resumed run must use the same masks.
-        digest = hashlib.sha256()
-        for picture, mask in sorted(self.masks.items()):
-            digest.update(picture.encode() + b"\0" + mask.read_bytes())
-        self.text = f"{weight:g} and {lines:g} below {below:g} in {digest.hexdigest()[:16]}"
+        self.text = f"{weight:g} and {lines:g} below {below:g} in {digest(self.masks)}"
 
     def install(self, stack):
         """Hand each training item its map. The loader works one item ahead, so it must travel with the item."""

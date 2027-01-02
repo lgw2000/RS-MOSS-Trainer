@@ -25,7 +25,7 @@ from rs_moss import prefetch
 from rs_moss.captions import count as count_codes, has_code, read as read_caption
 from rs_moss.focus import read as read_masks
 from rs_moss import segments
-from rs_moss.schedule import Plan, grouping, parse
+from rs_moss.schedule import Plan, grouping, listing, parse
 
 ROOT = Path(__file__).resolve().parent
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -43,6 +43,9 @@ RUN_ONLY = {"name", "gpu", "check", "go", "max_hours", "change_fixed", "continue
 # that was tested and began. The saved state refuses another schedule, seed, --focus, --code-first, --even-noise or
 # rate, and another rank, alpha, epoch count, background or noise kind would no longer be that run.
 MAY_CHANGE = {"allow_lossy", "leave_vram", "save_every_steps"}
+# The CPU checks of resuming and of short epochs. --continue runs them when the training code changed since train.sh was
+# written (rs_moss.segments.code_digest), and writes nothing if one fails.
+CHECKS = (["check_midrun.py"], ["test_segments.py"])
 
 
 def parser():
@@ -105,12 +108,10 @@ def options(argv=None, runs=None):
     a.fixed = json.loads(path.read_text()) if path and path.is_file() else {}
     for key, value in given.items():
         old = a.fixed.get(key, value)
-        same = old == value
-        if key == "schedule" and not same:
-            try:
-                same = parse(old) == parse(value)
-            except ValueError as exc:
-                p.error(f"--schedule: {exc}")
+        try:
+            same = alike(key, old, value)
+        except ValueError as exc:
+            p.error(f"--schedule: {exc}")
         if not same and not a.change_fixed:
             p.error(f"--{key.replace('_', '-')} is fixed at {old} by the user, not {value}. "
                     "Ask the user before using --change-fixed")
@@ -163,14 +164,61 @@ def options(argv=None, runs=None):
         p.error(f"--name {a.name} already has runs ({', '.join(a.taken[:3])}). To go on with other values, add --continue to "
                 "the same command. For a new training, choose another --name. No value was fixed")
     if path and not a.continue_run and not a.taken:  # --continue fixes its values once train.sh is written.
+        stale(runs, a)
         write_fixed(a)
     return a
 
 
+def alike(key, old, new):
+    """Whether two values given for a training option are the same choice: a mixture written another way, a folder or a
+    listing written as another path."""
+    if old == new:
+        return True
+    if key == "schedule" and old and new:
+        return parse(old) == parse(new)
+    if (key == "focus" or key == "schedule_group" and str(old).endswith(".json") and str(new).endswith(".json")) and old and new:
+        return Path(old).resolve() == Path(new).resolve()
+    return False
+
+
+def stale(runs, a):
+    """Before new fixed values: train.sh and run.json of tests whose run never began and whose values are no longer the
+    fixed ones go, so that nothing is left to start with them. fixed.json applies to every name in MOSS_RUNS."""
+    default = {x.dest: x.default for x in parser()._actions}
+    for record in sorted(runs.glob("*.run.json")):
+        name = record.name[:-len(".run.json")]
+        if segments.taken(runs, ROOT / "logs", name):  # Began: --continue keeps it to the values it began with
+            continue
+        try:
+            start = json.loads(record.read_text())["values"]
+            changed = [k for k, v in a.fixed.items() if k in default and not alike(k, start.get(k, default[k]), v)]
+        except (OSError, ValueError, KeyError, TypeError):
+            changed = ["?"]
+        if changed:
+            for old in (runs / f"{name}.train.sh", record):
+                old.unlink(missing_ok=True)
+            print(f"{name}.train.sh와 {name}.run.json을 지웠습니다: 이 이름의 학습은 시작하지 않았고, 테스트한 값이 지금 고정한 값과 다릅니다"
+                  f"({', '.join('--' + k.replace('_', '-') for k in changed)}). 테스트를 다시 하면 새로 씁니다")
+
+
 def frozen(a):
     """The training values a run of short epochs keeps from its test to its end."""
-    keys = {x.dest for x in parser()._actions} - RUN_ONLY - MAY_CHANGE - {"help"}
+    return {k: v for k, v in tested(a).items() if k not in MAY_CHANGE}
+
+
+def tested(a):
+    """Every training value of a test, the ones --continue may change as well."""
+    keys = {x.dest for x in parser()._actions} - RUN_ONLY - {"help"}
     return {k: getattr(a, k) for k in sorted(keys)}
+
+
+def identity(a):
+    """What train.py knows --schedule-group and --focus by, and refuses others of on resume (in Plan.text and
+    Focus.text): the listing's and the masks' contents, not their paths."""
+    from rs_moss.focus import digest
+
+    return dict(schedule_group=listing(a.schedule_group) if a.schedule_by == "size" else None,
+                focus=digest(read_masks(a.focus)) if a.focus else None)
 
 
 def write_fixed(a):
@@ -178,9 +226,10 @@ def write_fixed(a):
 
 
 def running():
-    """Whether run.sh holds its lock: a training run or a test is going on."""
+    """Whether run.sh holds its lock (logs/run.lock): a training run or a test is going on."""
     import fcntl
-    with open(ROOT / "run.sh") as f:
+    (ROOT / "logs").mkdir(exist_ok=True)
+    with open(ROOT / "logs" / "run.lock", "a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -324,8 +373,23 @@ def needs(a, images, done=0):
     files = max(0, steps * a.epochs - done) / (a.save_every_steps or 400) + 2
     # Each short epoch leaves the LoRA and the state it stopped at, for the next one and for comparisons from there.
     # All of them stay unless the user lets older ones go.
-    stops = sum(step > done for step, _ in short_epochs(a, images))
+    stops = sum(step > done for step, _ in short_epochs(a, images)) + len(epoch_ends(a, images, done))
     return rows, disk + len(images) * 2e6, a.rank / 512 * ((files + stops) * LORA_BYTES + (3 + stops) * STATE_BYTES)
+
+
+def epoch_ends(a, images, done=0):
+    """Steps after `done` where sd-scripts saves a LoRA and a state of its own (moss_lora-000001-state, ...): the end of
+    every epoch but the last, unless a short epoch stops at that very step (the stop comes first)."""
+    steps = len(planned(a, images))
+    stops = {s for s, _ in short_epochs(a, images)}
+    return [e * steps for e in range(1, a.epochs) if e * steps > done and e * steps not in stops]
+
+
+def crossing(a, images):
+    """The most epoch-end saves inside one short epoch: --stop-every-rounds that does not divide --schedule-rounds."""
+    ends = [s for s, _ in short_epochs(a, images)]
+    inner = epoch_ends(a, images)
+    return max(sum(start < x < end for x in inner) for start, end in zip([0] + ends, ends + [math.inf]))
 
 
 def check(a, gpu, models, runs):
@@ -366,20 +430,22 @@ def check(a, gpu, models, runs):
                     + f"이면 {want:,} MiB를 권합니다. 모자라면 3072²에서 재계산으로 느려지고" + (", 연구 프로그램은 일찍 멈춥니다" if leave else "니다"))
     if leave and gpu["vram"] - 1024 * leave < 40 << 10:
         stop.append(f"--leave-vram {leave}: 학습에 남는 VRAM이 40 GiB보다 적습니다")
-    a.resume_state = None
-    if a.continue_run:
-        if running():  # Not even a look at the chain: the live run's folder is not done being written
-            stop.append("학습이나 테스트가 지금 돌고 있습니다(run.sh가 잠겨 있음). 지금 짧은 에포크가 멈춘 뒤에 --continue를 하세요")
-        else:
+    a.resume_state, a.cache_share = None, 1
+    if a.taken:  # --continue, or --check of a training that has begun (options() refuses anything else)
+        if running():  # Not even a look at the chain: the live run's folder is not done being written, and RAM and
+            # VRAM hold the trainer
+            stop.append("학습이나 테스트가 지금 돌고 있습니다(logs/run.lock이 잠겨 있음). 지금 짧은 에포크가 멈춘 뒤에 "
+                        + ("--continue를 하세요" if a.continue_run else "점검하세요"))
+        elif a.stop_every_rounds:
             try:
-                _, a.resume_state = segments.following(runs, ROOT / "logs", a.name)
+                _, a.resume_state, _ = segments.following(runs, ROOT / "logs", a.name)
             except segments.Finished as done:
                 stop.append(f"학습이 이미 끝났습니다: {done}")
             except RuntimeError as exc:
                 stop.append(f"이어서 학습할 수 없습니다: {exc}")
-    elif a.taken:  # Only --check gets here: options() refuses anything else
-        warn.append(f"이미 시작한 학습의 이름입니다({', '.join(a.taken[:3])}). 점검만 했고 고정 값은 바꾸지 않았습니다. "
-                    "값을 바꿔 이어 가려면 --check 없이 --continue를 붙이세요")
+        if not a.continue_run:
+            warn.append(f"이미 시작한 학습의 이름입니다({', '.join(a.taken[:3])}). 점검만 했고 고정 값은 바꾸지 않았습니다. "
+                        "값을 바꿔 이어 가려면 --check 없이 --continue를 붙이세요")
     config = runs / "custom.toml"
     if not config.is_file():
         stop.append(f"데이터 설정이 없습니다: {config} (examples/style-2560.toml을 복사해 고치세요)")
@@ -417,9 +483,11 @@ def check(a, gpu, models, runs):
         stop.append(str(exc))
         return stop, warn, images
     if a.resume_state:
-        cache = 0  # Written before the first step of the first short epoch, so all there once a state exists.
-    elif a.continue_run:  # Cut off before its first save: part of the caches may be there already
+        cache, a.cache_share = 0, 0  # Written before the first step of the first short epoch, so all there once a state exists.
+    elif a.taken:  # Cut off before its first save: part of the caches may be there already
+        whole = cache
         cache = max(0, cache - sum(f.stat().st_size for d in {i["path"].parent for i in images} for f in d.glob("*_mosstile*.npz")))
+        a.cache_share = cache / whole if whole else 0
     if a.focus and not (marked := len({str(i["path"]) for i in images} & read_masks(a.focus).keys())):
         stop.append(f"--focus 폴더에 이 이미지들의 마스크가 없습니다: {a.focus}")
     elif a.focus:
@@ -674,8 +742,10 @@ def training(a, runs, mode, flags, seconds):
         return head + f"exec bash run.sh {a.gpu} custom {mode} 18 {a.name} {shlex.join(args)}\n"
     # Short epochs: every call trains up to the next stop and ends. Calling it again continues from the state saved there.
     return head + ("# 짧은 에포크: 실행할 때마다 다음 멈춤까지 학습하고 끝납니다. 다시 실행하면 저장된 상태에서 이어집니다.\n"
-                   "exec 9<run.sh\nflock -n 9 || { echo '학습이 이미 돌고 있습니다' >&2; exit 2; }\nexec 9<&-\n"
-                   f'next=$("$MOSS_PYTHON" -Bm rs_moss.segments "$MOSS_RUNS" {a.name} "$PWD/logs" {need:.0f})\n'
+                   "# run.sh의 잠금(logs/run.lock)을 다음 실행을 고르기 전에 잡고, run.sh에 그대로 넘깁니다(9번).\n"
+                   "mkdir -p logs\nexec 9>>logs/run.lock\nflock -n 9 || { echo '학습이 이미 돌고 있습니다' >&2; exit 2; }\n"
+                   "# 마지막 숫자: 이 파일을 쓸 때의 학습 코드. 코드가 바뀌었으면 시작하지 않습니다(STYLE_3K.md).\n"
+                   f'next=$("$MOSS_PYTHON" -Bm rs_moss.segments "$MOSS_RUNS" {a.name} "$PWD/logs" {need:.0f} {a.code})\n'
                    'eval "set -- $next"\n'
                    f'exec bash run.sh {a.gpu} custom {mode} 18 "$1" {shlex.join([*args, "--stop-every-rounds", str(a.stop_every_rounds)])} "${{@:2}}"\n')
 
@@ -687,8 +757,10 @@ def defaults(a):
 
 
 def run_disk(a, every):
-    """Disk one short epoch writes: up to three states at once (two hourly ones and its stop) and a LoRA at every save."""
-    return a.rank / 512 * (3 * STATE_BYTES + (getattr(a, "longest", 0) / every + 2) * LORA_BYTES)
+    """Disk one short epoch writes: up to three states at once (two hourly ones and its stop) and a LoRA at every save,
+    and the epoch-end save of sd-scripts if the short epoch spans the end of an epoch."""
+    extra = getattr(a, "crossing", 0)
+    return a.rank / 512 * ((3 + extra) * STATE_BYTES + (getattr(a, "longest", 0) / every + 2 + extra) * LORA_BYTES)
 
 
 def said(value):
@@ -764,8 +836,10 @@ def describe(a, gpu, warn, rows, candidates, results, caching, picked, smoke, sc
                       f"같은 `{script}`를 다시 실행하면 거기서 이어집니다. 학습 결과는 한 번에 학습한 것과 같습니다.",
                       f"- 디스크: 캐시 약 {cache_bytes / 1e9:.0f}GB + 저장 약 {save_bytes / 1e9:.0f}GB(한 시간마다의 LoRA와 상태, 모든 멈춤 상태). "
                       "오래된 멈춤 상태(`moss_lora-step…-state`)는 사용자에게 확인한 뒤 지울 수 있습니다.",
-                      f"- 학습이 끝날 때까지 `{script}`, `{run_record(a)}`, 실행 폴더, 그 안의 stopped.json, 로그는 지우지 마세요. "
-                      "`tune*` 폴더는 보고 뒤 지워도 됩니다."]
+                      f"- 학습이 끝날 때까지 `{script}`, `{run_record(a)}`, `{segments.chain(run_record(a).parent, a.name)}`, 실행 폴더, "
+                      "그 안의 stopped.json·stop_at.json·finished.json, 로그는 지우지 마세요. `tune*` 폴더는 보고 뒤 지워도 됩니다.",
+                      "- 짧은 에포크가 도는 동안의 연구는 이 폴더가 아니라 따로 만든 git worktree에서 합니다. 학습 코드가 바뀌면 "
+                      "train.sh가 시작하지 않습니다(`--continue`가 CPU 재개 시험을 돌린 뒤 다시 씀, STYLE_3K.md)."]
     return "\n".join(lines) + "\n"
 
 
@@ -795,7 +869,8 @@ def main(argv=None):
         return continuation(a, runs, images, record)
 
     rows, *a.disk = needs(a, images)
-    a.stops, a.longest = short_epochs(a, images), longest(a, images)
+    a.stops, a.longest, a.crossing = short_epochs(a, images), longest(a, images), crossing(a, images)
+    a.code = segments.code_digest(ROOT)
     for old in (runs / f"{a.name}.train.sh", run_record(a)):  # Of an earlier test whose run never began: a failed test
         if old.is_file():                                       # must leave nothing that could start
             old.unlink()
@@ -827,8 +902,10 @@ def main(argv=None):
             seconds = picked["hours"][picked["pick"]] * 3600 / sum(steps.values())
             script.write_text(training(a, runs, mode, flags, seconds))
             if a.stop_every_rounds:  # --continue writes train.sh again from this.
+                cache_hours = sum(r["cached"] * (caching[r["size"]] or 0) for r in rows) / 3600
                 run_record(a).write_text(json.dumps(dict(
-                    name=a.name, test=str(work), frozen=frozen(a), leave_vram=a.leave_vram, options=speeds(candidates, picked, steps),
+                    name=a.name, test=str(work), frozen=frozen(a), values=tested(a), identity=identity(a), code=a.code,
+                    leave_vram=a.leave_vram, options=speeds(candidates, picked, steps), cache_hours=cache_hours,
                     chosen="lossy" if picked["pick"] == picked["lossy"] else "exact"), indent=1, ensure_ascii=False) + "\n")
     text = describe(a, gpu, warn, rows, candidates, results, caching, picked, smoke, script)
     (work / "report.md").write_text(text)
@@ -904,6 +981,15 @@ def start(a, work, script):
     print(f"학습 시작 (PID {process.pid}). 진행: tail -f {ROOT / 'logs'}/{a.name}*.log")
 
 
+def code_checks():
+    """(passed, the end of the output of the first that failed): CHECKS, as they are in this checkout."""
+    for command in CHECKS:
+        done = subprocess.run([sys.executable, "-B", *command], cwd=ROOT, capture_output=True, text=True)
+        if done.returncode:
+            return False, f"{' '.join(command)}:\n{(done.stdout + done.stderr)[-2000:]}"
+    return True, ""
+
+
 def began(a):
     """--continue: the record of the run's test, if the values given now may go on from it. Said before the long checks."""
     path = run_record(a)
@@ -914,9 +1000,19 @@ def began(a):
         print(f"✗ {path}를 읽지 못했습니다({exc!r}). --continue는 tune.py가 시작한 짧은 에포크 학습에만 씁니다. 이 파일을 지우지 마세요")
         return None
     default, changed = {x.dest: x.default for x in parser()._actions}, []
+    try:
+        now = identity(a)
+    except (OSError, ValueError) as exc:
+        print(f"✗ --schedule-group이나 --focus를 읽지 못했습니다: {exc!r}. 아무것도 바꾸지 않았습니다")
+        return None
+    known = record.get("identity") or {}
     for key, value in frozen(a).items():  # What the trainer refuses on resume, and what would no longer be the tested run
         old = start.get(key, default.get(key))
-        if old != value and not (key == "schedule" and old and value and parse(old) == parse(value)):
+        if key in ("schedule_group", "focus") and known:  # train.py knows them by their contents, not their paths
+            if known.get(key) != now[key]:
+                changed.append(f"--{key.replace('_', '-')} {said(old)} → {said(value)}"
+                               + (" (내용이 바뀜)" if alike(key, old, value) else ""))
+        elif not alike(key, old, value):
             changed.append(f"--{key.replace('_', '-')} {said(old)} → {said(value)}")
     if changed:
         print("✗ 짧은 에포크 학습을 시작한 뒤에는 바꿀 수 없는 값입니다: " + ", ".join(changed) + ". 시작할 때의 값으로 주세요. "
@@ -943,16 +1039,29 @@ def continuation(a, runs, images, record):
     if a.leave_vram != record.get("leave_vram"):
         note.append(f"- 연구용 VRAM: 시험한 {record.get('leave_vram')} GiB 대신 {a.leave_vram} GiB. 학습 결과는 같고, 이 상한에서의 속도는 재지 않았습니다. "
                     "처음 한 시간의 `stream.jsonl`에서 `local`이 숫자인지(재계산 없음) 확인하세요")
-    label, state = segments.following(runs, ROOT / "logs", a.name)
-    stops, a.longest = short_epochs(a, images), longest(a, images)
+    label, state, _ = segments.following(runs, ROOT / "logs", a.name)
+    stops, a.longest, a.crossing = short_epochs(a, images), longest(a, images), crossing(a, images)
     left = [s for s, _ in stops if s > (int(state.name[14:22]) if state else 0)]
     hours = chosen["hours"] * a.epochs / (len(stops) + 1)
+    if state is None:  # Cut off before its first save: the caches it did not write come first
+        hours += record.get("cache_hours", 0) * a.cache_share
     if a.go and hours > a.max_hours:  # Before anything is written
-        print(f"시작하지 않음: 짧은 에포크 하나에 예상 {hours:.1f}시간이 --max-hours {a.max_hours:g}를 넘습니다. 아무것도 바꾸지 않았습니다")
+        print(f"시작하지 않음: 짧은 에포크 하나{'와 남은 캐시' if state is None else ''}에 예상 {hours:.1f}시간이 "
+              f"--max-hours {a.max_hours:g}를 넘습니다. 아무것도 바꾸지 않았습니다")
         return 3
+    a.code = segments.code_digest(ROOT)
+    if a.code != record.get("code"):  # Research or an update changed the training code since train.sh was written
+        print(f"학습 코드가 train.sh를 쓸 때와 다릅니다({record.get('code')} → {a.code}). CPU 재개 시험을 돌립니다: "
+              + ", ".join(" ".join(c) for c in CHECKS), flush=True)
+        passed, why = code_checks()
+        if not passed:
+            print(f"✗ CPU 재개 시험이 실패했습니다. 아무것도 바꾸지 않았습니다. 바뀐 코드를 되돌리거나 고친 뒤 다시 하세요\n{why}")
+            return 2
+        note.append(f"- 학습 코드가 바뀌었습니다({record.get('code')} → {a.code}). CPU 재개 시험({', '.join(' '.join(c) for c in CHECKS)})을 통과했습니다")
     script = runs / f"{a.name}.train.sh"
     script.write_text(training(a, runs, chosen["mode"], chosen["flags"], chosen["seconds"]))
-    record["history"] = [*record.get("history", []), dict(at=label, option=key, flags=chosen["flags"], fixed=a.fixed)]
+    record["history"] = [*record.get("history", []), dict(at=label, option=key, flags=chosen["flags"], fixed=a.fixed, code=a.code)]
+    record["code"] = a.code
     path.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
     write_fixed(a)  # Only now: a refused --continue leaves the fixed values as they were.
     work = fresh(runs)

@@ -5,7 +5,7 @@ mkdir -p logs results
 gpu=$1
 tag=$2
 [[ "$gpu" =~ ^[01]$ && "$tag" =~ ^[a-z0-9_]+$ && ! -e "results/$tag.json" ]]
-exec 9<run.sh
+exec 9>>logs/run.lock  # The lock of run.sh
 flock -w 1200 9
 export CUDA_VISIBLE_DEVICES=$(nvidia-smi -i "$gpu" --query-gpu=uuid --format=csv,noheader)
 [[ "$CUDA_VISIBLE_DEVICES" == GPU-* && "$CUDA_VISIBLE_DEVICES" != *$'\n'* ]]
