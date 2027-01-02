@@ -22,7 +22,7 @@ import sys
 import tomllib
 
 from rs_moss import prefetch
-from rs_moss.captions import has_code
+from rs_moss.captions import count as count_codes, has_code, read as read_caption
 from rs_moss.focus import read as read_masks
 from rs_moss.schedule import Plan, grouping, parse
 
@@ -310,12 +310,27 @@ def check(a, gpu, models, runs):
         stop.append(f"--focus 폴더에 이 이미지들의 마스크가 없습니다: {a.focus}")
     elif a.focus:
         warn.append(f"이미지 {marked}장의 피부 표시에서 오차를 {a.focus_weight:g}배, 핏줄 표시에서 {a.focus_lines:g}배로 셉니다" + (f" (노이즈 {a.focus_below:g} 미만에서만)" if a.focus_below < 1 else ""))
-    if a.code_first:  # Counts only. No caption is shown.
-        coded = sum(has_code(i["caption"]) for i in images)
-        if coded:
-            warn.append(f"캡션 {coded}개에서 스킨코드를 캐릭터 이름 앞에 두고 읽습니다. 나머지 {len(images) - coded}개는 그대로입니다. 캡션 파일은 바뀌지 않습니다")
+    texts, unread, blank = [], [], []  # Counts only. No caption is shown.
+    for i in images:
+        try:
+            texts.append(read_caption(i["caption"]))
+            if texts[-1] == "":
+                blank.append(i["caption"])
+        except ValueError:
+            unread.append(i["caption"])
+    if unread:
+        stop.append(f"비어 있거나 UTF-8이 아닌 캡션 파일 {len(unread)}개. 학습이 시작하자마자 멈춥니다. 예) {unread[0]}")
+    if blank:
+        warn.append(f"첫 줄이 빈 캡션 파일 {len(blank)}개. 캡션 없이 학습됩니다. 예) {blank[0]}")
+    if a.code_first:
+        found = count_codes(texts)
+        if found["coded"]:
+            warn.append(f"스킨코드가 있는 캡션 {found['coded']}개, 그중 작가 이름 바로 뒤로 옮겨 읽는 캡션 {found['moved']}개. 코드가 없는 {len(images) - found['coded']}개는 그대로입니다. "
+                        "캡션 파일은 바뀌지 않습니다")
+            if found["artist"] < found["coded"]:
+                warn.append(f"스킨코드가 있는 캡션 중 {found['coded'] - found['artist']}개는 첫 단어가 나머지와 다릅니다. 작가 이름이 빠졌거나 맨 앞이 아니면 코드 자리가 달라집니다")
         else:
-            stop.append("--code-first: '작가, 캐릭터, 스킨코드(다섯 자리 이상 숫자), 태그' 꼴의 캡션이 없습니다")
+            stop.append("--code-first: 쉼표 사이에 스킨코드(숫자 6자리, 또는 003393_c)가 있는 캡션이 없습니다")
     if a.schedule_by == "size" and len(arranged(a, images, "size").groups) == 1:
         warn.append("이미지가 한 묶음입니다. 스킨마다 나누려면 폴더를 나누거나 --schedule-group으로 파일 이름의 스킨 부분을 지정하세요")
     room = defaultdict(float)

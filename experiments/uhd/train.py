@@ -78,8 +78,8 @@ def options(argv=None):
     p.add_argument("--focus-below", type=float, default=1.0, metavar="LEVEL",
                    help="Only at noise levels below this, such as 0.8 to leave out those that hide faint lines (default 1, all of them)")
     p.add_argument("--code-first", action="store_true",
-                   help="Read captions of the form 'artist, name, code, tags' as 'artist, code, name, tags'. Caption files and "
-                        "other captions do not change. Changes results.")
+                   help="Read the outfit code of a caption, six digits between commas as in 003393 or 003393_c, right behind the artist: "
+                        "'artist, code, name, tags'. Caption files and other captions do not change. Changes results.")
     p.add_argument("--background", metavar="COLOUR",
                    help="Put transparent images on this colour, such as white. Changes results. Needs fresh latent caches.")
     a = p.parse_args(argv)
@@ -405,6 +405,11 @@ def main():
         from rs_moss.focus import Focus
         focus = Focus(a.focus, a.focus_weight, a.focus_lines, a.focus_below)
 
+    gradients = None
+    if not a.audit:
+        from rs_moss.gradlog import Log
+        gradients = Log(a.output / "grad.jsonl", args.max_grad_norm, resumed_steps)
+
     class Trainer(AlphaExportMixin, mt.MossImageNetworkTrainer):
         cycle = None
         position_registered = False
@@ -423,6 +428,8 @@ def main():
                 args, accelerator, noise_scheduler, latents, batch, *rest, **kw)
             if focus is not None:
                 weighting = focus.apply(weighting, timesteps, batch)
+            if gradients is not None:
+                gradients.batch(latents, timesteps, batch)
             return predicted, target, timesteps, weighting
 
         def update_metadata(self, metadata, args):
@@ -490,6 +497,8 @@ def main():
                     record_cumulative_step(resumed_steps, output_dir)
                     midrun.write(samplers[0], output_dir)
 
+                if gradients is not None:
+                    gradients.watch(accelerator)
                 handle = accelerator.register_save_state_pre_hook(record_position)
                 stack.callback(handle.remove)
                 self.network = accelerator.unwrap_model(network)
@@ -530,6 +539,8 @@ def main():
                     with (a.output / "stream.jsonl").open("a") as out:
                         print(json.dumps(dict(step=global_step, **extra, **self.cycle.stats)), file=out)
             total = global_step + resumed_steps
+            if gradients is not None and epoch is None:
+                gradients.step(global_step)
             if a.save_every_steps and epoch is None and total % a.save_every_steps == 0:
                 self._save_model(
                     args=args,
@@ -547,6 +558,8 @@ def main():
 
     Image.MAX_IMAGE_PIXELS = None  # Pillow refuses pictures above 179 megapixels.
     with ExitStack() as stack:
+        if gradients is not None:
+            stack.callback(gradients.write)
         if a.background:
             from rs_moss import background
             background.install(stack, a.background)

@@ -230,10 +230,13 @@ num_repeats = 2
         for work in self.runs.glob("tune*"):
             shutil.rmtree(work)
         self.assertEqual(self.tune("--code-first", "--check"), 2)  # No caption has a code.
+        (self.images / "5.txt").write_bytes("artist, 가, 003393".encode("cp949"))
+        self.assertEqual(self.tune("--code-first", "--check"), 2)
+        self.assertIn("UTF-8이 아닌 캡션 파일 1개", self.out)
         (self.images / "5.txt").write_text("artist, ann, 003393, hat")  # The smallest picture.
         script = self.tune_script()  # The choice is fixed.
         self.assertIn(" --code-first ", script)
-        self.assertIn("캡션 1개에서", self.out)
+        self.assertIn("스킨코드가 있는 캡션 1개, 그중 작가 이름 바로 뒤로 옮겨 읽는 캡션 1개", self.out)
         self.assertNotIn("ann", self.out)
         copied = [p.read_text() for p in self.work.glob("images*/*.txt")]
         self.assertEqual((len(copied), copied.count("artist, ann, 003393, hat")), (4, 1))

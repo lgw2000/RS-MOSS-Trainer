@@ -472,6 +472,49 @@ num_repeats = 1
         with self.assertRaises(ValueError):
             self.run_training("focus_moved", *extra, "--focus", str(folder))
 
+    def test_gradient_log(self):
+        """grad.jsonl holds every step once, also after a resume, and watching changes no weight."""
+        import moss_image_train_network as mt
+        from rs_moss import gradlog
+
+        levels, norms, clip, toy = [], [], torch.nn.utils.clip_grad_norm_, mt.MossImageNetworkTrainer
+
+        class Watch(toy):
+            """The toy has its own forward pass. Call the step of the real one that the log listens to."""
+            def get_noise_pred_and_target(self, args, accelerator, scheduler, latents, batch):
+                levels.append(len(levels) % 7 / 7)
+                return None, None, torch.tensor([1000 * levels[-1]]), None
+
+            def process_batch(self, batch, text_encoders, unet, network, *rest, **kw):
+                batch.update({"focus": torch.ones(1)} if len(levels) % 2 else {})
+                self.get_noise_pred_and_target(None, None, None, batch["images"], batch)
+                return super().process_batch(batch, text_encoders, unet, network, *rest, **kw)
+
+        def seen(parameters, *args, **kw):
+            parameters = [p for p in parameters if p.grad is not None]
+            norms.append(float(sum(p.grad.double().square().sum() for p in parameters) ** .5))
+            return clip(parameters, *args, **kw)
+
+        watch = patch.object(mt, "MossImageNetworkTrainer", Watch)
+        with watch, patch.object(torch.nn.utils, "clip_grad_norm_", seen), patch.object(gradlog, "EVERY", 5):
+            full, log = self.run_training("graded", "--save-every-steps", "20")
+        rows = [json.loads(line) for line in (full / "grad.jsonl").read_text().splitlines()]
+        self.assertEqual([r["step"] for r in rows], list(range(1, 3 * IMAGES * REPEATS + 1)))
+        self.assertEqual(len(norms), len(rows))
+        for k, (r, norm, level) in enumerate(zip(rows, norms, levels)):
+            self.assertAlmostEqual(r["norm"] / norm, 1, places=4)
+            self.assertAlmostEqual(r["noise"], level, places=3)
+            self.assertEqual((r["limit"], r["marked"]), (1, k % 2 == 1))
+        self.assertEqual(log, self.full_log)
+        with watch, patch.object(gradlog.Log, "watch", lambda *a: None):
+            blind, _ = self.run_training("ungraded", "--save-every-steps", "20")
+        self.assertFalse((blind / "grad.jsonl").exists())
+        self.assertEqual(self.weights(blind / "moss_lora.safetensors"), self.weights(full / "moss_lora.safetensors"))
+        with watch:
+            again, _ = self.run_training("graded_again", "--resume", str(full / "moss_lora-step00000020-state"))
+        rest = [json.loads(line) for line in (again / "grad.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["step"], r["norm"]) for r in rest], [(r["step"], r["norm"]) for r in rows[20:]])
+
     def test_code_first(self):
         """The real text caching and fetching of sd-scripts use the new order, renew old caches and leave files alone."""
         import library.strategy_base as base
@@ -480,8 +523,8 @@ num_repeats = 1
 
         images = self.root / "coded"
         images.mkdir()
-        written = ["artist, ann, 003393, 1girl, hat", "ann, 1girl, hat", "artist,bob (x),068001", "cat"]
-        wanted = ["artist, 003393, ann, 1girl, hat", "ann, 1girl, hat", "artist,068001,bob (x)", "cat"]
+        written = ["artist, ann, 003393, 1girl, hat", "ann, 1girl, hat", "artist,bob (x),hat,068001_c", "cat"]
+        wanted = ["artist, 003393, ann, 1girl, hat", "ann, 1girl, hat", "artist,068001_c,bob (x),hat", "cat"]
         for i, text in enumerate(written):
             Image.new("RGB", (64, 64), (60 * i,) * 3).save(images / f"{i}.png")
             (images / f"{i}.txt").write_text(text)

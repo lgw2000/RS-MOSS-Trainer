@@ -50,6 +50,58 @@ class JudgeTests(unittest.TestCase):
         drawn, _ = judge.choose(groups, 4, 2, 14, [], re.compile("none"), random.Random(1))  # No interaction anywhere.
         self.assertEqual(len({g for g, _ in drawn}), 4)
 
+    def trained(self, name, text=None):
+        picture = self.root / f"{name}.png"
+        if text is not None:
+            np.savez(self.root / f"{name}_moss_te.npz", caption_0=np.array(text))
+        return str(picture)
+
+    def test_mixed(self):
+        """Code, looks and clothes of a skin in a situation that its captions do not show."""
+        looks = "1girl, red hair, {}red dress, serafuku"
+        captions = {"standing": ("artist, 068001, ann, " + looks.format("") + ", standing, white background",),
+                    "dating_a": ("artist, 068001, ann, 1girl, nude, bed",) * 3,
+                    "cutscene_a_loop_1": ("artist, 068001_c, ann, " + looks.format("blue eyes, ") + ", fireplace, sitting",) * 2,
+                    "cutscene_a_loop_2": ("artist, 068001, ann, " + looks.format("blue eyes, ") + ", fireplace, waving, beach, ocean",) * 2}
+        groups = {"ann_068001": [self.trained(f"ann_068001_{s}_{k}", t) for s, texts in captions.items() for k, t in enumerate(texts)]}
+        groups |= {"bob_1": [self.trained("bob_1_a_0", "")], "whole B": [self.trained("b", "ann, hat")]}
+        make = lambda: judge.mixed_jobs(groups, ["whole B", "ann_068001"], 5, re.compile("dating"), random.Random(0))
+        jobs = make()
+        self.assertEqual((jobs, len(jobs)), (make(), 1))  # Nothing is known about bob.
+        self.assertEqual(judge.said(jobs[0]), "artist, 068001, ann, 1girl, red hair, red dress, serafuku, " + judge.SITUATIONS[jobs[0]["situation"]])
+        self.assertNotIn("dress", json.dumps(jobs))
+        many = {f"p{k}_1": [self.trained(f"p{k}_1_a_0", f"artist, p{k}, waving, beach, blue sky, ocean, standing")] for k in range(16)}
+        used = [j["situation"] for j in judge.mixed_jobs(many, [], 16, re.compile("dating"), random.Random(0))]
+        self.assertEqual(set(used), set(range(8)) - {1})  # All of them, except the one that everybody was trained in.
+
+    def test_codes(self):
+        groups = {g: [self.trained(f"{g}_char_0", text)] for g, text in (
+            ("ann_003393", "artist, 003393, ann, 1girl, red dress"), ("ann_003394", "artist, 003394_c, ann, 1girl, hat"),
+            ("bob_068001", "artist, 068001, bob, 1boy, coat"), ("cat_000001", "artist, cat, 1girl"))}
+        groups["whole B"] = [self.trained("b", "ann, hat")]
+        jobs = judge.code_jobs(groups, 6, random.Random(0))
+        self.assertEqual(len(jobs), 9)  # No code, no test.
+        self.assertTrue(all(judge.character(j["group"]) != judge.character(j["other"]) for j in jobs))
+        self.assertEqual(len({(j["group"], j["pair"]) for j in jobs}), 3)
+        said = {(j["group"], j["code"]): judge.said(j) for j in jobs}
+        self.assertEqual([said["ann_003394", k] for k in ("own", "none", "other")],
+                         ["artist, 003394_c, ann, 1girl", "artist, ann, 1girl", "artist, 068001, ann, 1girl"])
+        self.assertEqual(judge.short("artist, ann, 003393, 1girl, hat", "other", "artist, 068001, bob"), "artist, ann, 068001, 1girl")
+        self.assertEqual(judge.short("artist, ann, 1girl, hat, 003393", "own", "artist, 068001, bob"), "artist, ann, 1girl, 003393")
+        self.assertEqual(judge.code_jobs({g: groups[g] for g in ("ann_003393", "ann_003394")}, 6, random.Random(0)), [])
+        self.assertNotIn("dress", json.dumps(jobs))
+        groups["ann_003393_c"] = groups["ann_003393"]  # Another version of her outfit is not another character.
+        self.assertEqual(judge.code_jobs({g: groups[g] for g in ("ann_003393", "ann_003393_c")}, 6, random.Random(0)), [])
+        self.assertTrue(all(judge.code_jobs(groups, 2, random.Random(k))[0]["group"].startswith("ann") for k in range(9)))  # Two outfits first.
+
+    def test_code_table(self):
+        pool = {"ann_1": [one((1, 0), (1, 0, 0, 0))], "bob_1": [one((0, 1), (0, 0, 1, 0))]}
+        jobs = [dict(group="ann_1", other="bob_1", code=k) for k in ("own", "none", "other")]
+        rows = judge.code_table({"e1": [one((1, 0), t) for t in ((1, 0, 0, 0), (1, 0, .2, 0), (0, 0, 1, 0))]}, jobs, pool, CLOTHES)
+        self.assertEqual([(r["mine"], r["theirs"]) for r in rows], [(1, 0), (1, 0), (0, 1)])
+        text = judge.report([], pool, codes=rows)
+        self.assertIn("| e1 | 다른 캐릭터의 코드 | 0% (0.00) | 100% (1.00) | 1장 |", text)
+
     def test_prompts(self):
         path = self.root / "p.txt"
         path.write_text("# new places\nmary_01\tmary at the sea\tbeach, straw hat\n\nmary_01\tmary\n")
@@ -137,9 +189,11 @@ class JudgeTests(unittest.TestCase):
         cache = self.root / "x_moss_te.npz"
         np.savez(cache, prompt_embeds=torch.randn(5, 32).to(torch.bfloat16).view(torch.uint16).numpy(), attn_mask=np.ones(5, np.int32))
         jobs = [dict(group="a", real=str(self.root / "x.png"), size=[96, 64]), dict(group="a", prompt="sea", size=[64, 64])]
+        jobs += [dict(group="a", real="x", lender="y", code=k, noise=7, size=[64, 64]) for k in ("own", "other")]
         for label in ("out",):
             (self.root / label).mkdir()
-        fakes = (patch.object(judge, "DEVICE", "cpu"), patch.object(moss_image_utils, "load_text_encoder", lambda *a: None),
+        fakes = (patch.object(judge, "cached_text", lambda f: "artist, 003393, ann, 1girl, hat" if f == "x" else "artist, 068001_c, bob"),
+                 patch.object(judge, "DEVICE", "cpu"), patch.object(moss_image_utils, "load_text_encoder", lambda *a: None),
                  patch.object(moss_image_utils, "load_tokenizer", lambda *a: None), patch.object(moss_image_utils, "tokenize_prompts", lambda t, texts: texts),
                  patch.object(moss_image_utils, "encode_tokens", lambda e, texts, d: [torch.full((3, 32), float(len(x))) for x in texts]),
                  patch.object(moss_image_utils, "load_moss_image_model", lambda *a: net), patch.object(flux2_vae, "load_flux2_vae", lambda *a: vae), patch("builtins.print"))
@@ -153,12 +207,16 @@ class JudgeTests(unittest.TestCase):
         for k in range(2):
             self.assertTrue((read("base", k) == read("again", k)).all())
             self.assertTrue((read("base", k) != read("lora", k)).any())
+        self.assertFalse((self.root / "out" / "base" / "002.png").exists())  # The base model knows no code.
+        self.assertTrue((read("lora", 2) != read("lora", 3)).any())
         Image.new("RGB", (8, 8)).save(self.root / "out" / "base" / "001.png")
         run({"base": None})
         self.assertEqual(read("base", 1).shape, (8, 8, 3))
 
     def test_main(self):
         """A whole run without the networks. The second one only draws what is new and refuses a different plan."""
+        import torch
+        from safetensors.torch import save_file
         table = {}
         for g in ("mary_01", "mary_02", "anna_01", "whole C"):
             for k in range(4):
@@ -169,14 +227,14 @@ class JudgeTests(unittest.TestCase):
         (self.root / "g.json").write_text(json.dumps(table | {"/gone.png": None}))
         (self.root / "p.txt").write_text("mary_01\tmary at the sea\tbeach\n")
         for n in "ab":
-            (self.root / f"{n}.safetensors").write_text(n)
+            save_file({n: torch.ones(1)}, self.root / f"{n}.safetensors", {})
         calls = []
 
         def draw(jobs, models, size, steps, guidance, seed, out, folder):
             for label in models:
                 (out / label).mkdir(exist_ok=True)
                 for k, j in enumerate(jobs):
-                    if not (out / label / f"{k:03d}.png").exists():
+                    if judge.drawn_by(models[label], j) and not (out / label / f"{k:03d}.png").exists():
                         calls.append((label, k))
                         Image.new("RGB", tuple(j["size"]), (0, 100, 0)).save(out / label / f"{k:03d}.png")
 
@@ -201,6 +259,29 @@ class JudgeTests(unittest.TestCase):
             for wrong in (("--steps", "9"), ("--lora", f"e1={self.root}/b.safetensors"), ("--extra", "D"), ("--lora", "e3=/none")):
                 with self.assertRaises(SystemExit):
                     run(*wrong)
+            # New combinations and outfit codes, in a folder of their own. Captions reach no file.
+            for g, code in (("mary_01", "003393, "), ("anna_01", "068001, "), ("mary_02", "")):
+                for k in range(4):
+                    picture = self.root / f"{g}_{'abcd'[k]}_{k}.png"  # Four scenes.
+                    Image.new("RGB", (640, 480), (60 * k, 90, 90)).save(picture)
+                    table[str(picture)] = g
+                    np.savez(self.root / f"{picture.stem}_moss_te.npz", caption_0=np.array(f"artist, {code}{g[:4]}, 1girl, secret, " + ", ".join(f"{n}{k}" for n in "pqrs")))
+                    del table[str(self.root / f"{g}_dating_{k}.png")]
+            (self.root / "g.json").write_text(json.dumps(table))
+            count, more = len(calls), ("--mixed", "1", "--codes", "2", "--lora", f"e1={self.root}/a.safetensors")
+            self.assertEqual(run(*more, "--out", str(self.root / "new")), 0)
+            self.assertEqual(len(calls) - count, 2 * (2 * 2 + 3 + 1 + 1) + 2 * 3)
+            text = (self.root / "new" / "table.md").read_text()
+            for part in ("## 처음 보는 조합", "## 스킨코드 확인", "| e1 | 코드 없음 |"):
+                self.assertIn(part, text)
+            self.assertNotIn("| 순정 | 맞는 코드", text)
+            self.assertEqual(run(*more, "--out", str(self.root / "new")), 0)
+            np.savez(self.root / "mary_01_a_0_moss_te.npz", caption_0=np.array("artist, 003393, mary, changed"))
+            for name in ("mary_01_b_1", "mary_01_c_2", "mary_01_d_3", "anna_01_a_0", "anna_01_b_1", "anna_01_c_2", "anna_01_d_3"):
+                np.savez(self.root / f"{name}_moss_te.npz", caption_0=np.array("artist, 003393, mary, changed"))
+            with self.assertRaises(SystemExit):  # Old pictures of other prompts.
+                run(*more, "--out", str(self.root / "new"))
+            self.assertFalse(any("secret" in p.read_text() for p in (self.root / "new").iterdir() if p.suffix in (".json", ".md")))
 
 
 if __name__ == "__main__":

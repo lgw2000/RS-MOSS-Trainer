@@ -31,7 +31,7 @@ from rs_moss.schedule import grouping, parse
 from survey import CAPTIONS, FRAME, LEVELS, area, novelty, probe, sheet, thumb, title, walk
 from tune import ROOT, SUFFIXES
 
-KIND = r"^.+?_\d+_([^_\d]+)"  # alice_01_cutscene_0001: the word after the outfit number.
+KIND = r"^.+?_\d+(?:_[A-Za-z](?=_))?_([^_\d]+)"  # alice_01_cutscene_0001: the word after the outfit number.
 STEPS = (1.0, *reversed(LEVELS))  # A scene's first image, then large to small differences.
 NAMES = ("장면마다 1장", "큰 변화", "표정 같은 작은 변화", "옅은 변화", "거의 같은 프레임")
 
